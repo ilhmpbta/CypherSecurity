@@ -112,7 +112,7 @@ func (s *Service) Request(ctx context.Context, requesterID, fileID uuid.UUID, no
 		targetID := created.ID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &requesterID,
-			Action:   "shares.request",
+			Action:   "share.requested",
 			TargetID: &targetID,
 			Metadata: map[string]any{
 				"file_id":  fileID.String(),
@@ -143,6 +143,7 @@ func (s *Service) Reject(ctx context.Context, shareID uuid.UUID, ownerID uuid.UU
 
 	now := s.now()
 	record.Status = string(StatusRejected)
+	record.DecidedBy = &ownerID
 	record.DecidedAt = &now
 
 	if err := s.repo.UpdateRequest(ctx, record); err != nil {
@@ -155,7 +156,7 @@ func (s *Service) Reject(ctx context.Context, shareID uuid.UUID, ownerID uuid.UU
 		targetID := shareID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &ownerID,
-			Action:   "shares.reject",
+			Action:   "share.rejected",
 			TargetID: &targetID,
 			Metadata: map[string]any{
 				"file_id":      record.FileID.String(),
@@ -190,6 +191,7 @@ func (s *Service) Revoke(ctx context.Context, shareID uuid.UUID, ownerID uuid.UU
 	if record.DecidedAt == nil {
 		record.DecidedAt = &now
 	}
+	record.DecidedBy = &ownerID
 
 	if err := s.repo.UpdateRequest(ctx, record); err != nil {
 		return ShareRequest{}, err
@@ -201,7 +203,7 @@ func (s *Service) Revoke(ctx context.Context, shareID uuid.UUID, ownerID uuid.UU
 		targetID := shareID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &ownerID,
-			Action:   "shares.revoke",
+			Action:   "share.revoked",
 			TargetID: &targetID,
 			Metadata: map[string]any{
 				"file_id":      record.FileID.String(),
@@ -257,7 +259,7 @@ func (s *Service) Export(ctx context.Context, shareID uuid.UUID, ownerSess keys.
 		targetID := shareID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &ownerSess.UserID,
-			Action:   "shares.export",
+			Action:   "share.key_exported",
 			TargetID: &targetID,
 			Metadata: map[string]any{
 				"file_id":      record.FileID.String(),
@@ -325,7 +327,7 @@ func (s *Service) Import(ctx context.Context, requesterID uuid.UUID, blob []byte
 		targetID := record.ID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &requesterID,
-			Action:   "shares.import",
+			Action:   "share.key_imported",
 			TargetID: &targetID,
 			Metadata: map[string]any{
 				"file_id":  record.FileID.String(),

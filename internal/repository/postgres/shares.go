@@ -26,7 +26,7 @@ const selectShareRecordFields = `
 	sr.owner_id, u_owner.username, COALESCE(kp_owner.fingerprint, ''),
 	sr.requester_id, u_req.username, COALESCE(kp_req.fingerprint, ''),
 	sr.status, sr.note,
-	sr.requested_at, sr.decided_at, sr.delivered_at, sr.imported_at, sr.revoked_at
+	sr.requested_at, sr.decided_at, sr.decided_by, sr.delivered_at, sr.imported_at, sr.revoked_at
 FROM share_requests sr
 JOIN stored_files f ON f.id = sr.file_id
 JOIN users u_owner ON u_owner.id = sr.owner_id
@@ -37,9 +37,10 @@ LEFT JOIN user_keypairs kp_req ON kp_req.user_id = sr.requester_id
 
 func scanShareRecord(row pgx.Row) (repository.ShareRecord, error) {
 	var (
-		rec                    repository.ShareRecord
-		id, fileID, ownerID, reqID pgtype.UUID
+		rec                                           repository.ShareRecord
+		id, fileID, ownerID, reqID                    pgtype.UUID
 		decidedAt, deliveredAt, importedAt, revokedAt pgtype.Timestamptz
+		decidedBy                                     pgtype.UUID
 	)
 
 	err := row.Scan(
@@ -47,7 +48,7 @@ func scanShareRecord(row pgx.Row) (repository.ShareRecord, error) {
 		&ownerID, &rec.OwnerUsername, &rec.OwnerFingerprint,
 		&reqID, &rec.RequesterUsername, &rec.RequesterFingerprint,
 		&rec.Status, &rec.Note,
-		&rec.RequestedAt, &decidedAt, &deliveredAt, &importedAt, &revokedAt,
+		&rec.RequestedAt, &decidedAt, &decidedBy, &deliveredAt, &importedAt, &revokedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -63,6 +64,10 @@ func scanShareRecord(row pgx.Row) (repository.ShareRecord, error) {
 	if decidedAt.Valid {
 		t := decidedAt.Time
 		rec.DecidedAt = &t
+	}
+	if decidedBy.Valid {
+		decidedByUUID := fromPgUUID(decidedBy)
+		rec.DecidedBy = &decidedByUUID
 	}
 	if deliveredAt.Valid {
 		t := deliveredAt.Time
@@ -179,11 +184,17 @@ func (r *ShareRepo) ListOutgoing(ctx context.Context, requesterID uuid.UUID, sta
 }
 
 func (r *ShareRepo) UpdateRequest(ctx context.Context, req repository.ShareRecord) error {
+	var decidedByArg interface{}
+	if req.DecidedBy != nil {
+		decidedByArg = toPgUUID(*req.DecidedBy)
+	} else {
+		decidedByArg = nil
+	}
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE share_requests
-		 SET status = $1, note = $2, decided_at = $3, delivered_at = $4, imported_at = $5, revoked_at = $6
-		 WHERE id = $7`,
-		req.Status, req.Note, req.DecidedAt, req.DeliveredAt, req.ImportedAt, req.RevokedAt,
+		 SET status = $1, note = $2, decided_at = $3, decided_by = $4, delivered_at = $5, imported_at = $6, revoked_at = $7
+		 WHERE id = $8`,
+		req.Status, req.Note, req.DecidedAt, decidedByArg, req.DeliveredAt, req.ImportedAt, req.RevokedAt,
 		toPgUUID(req.ID),
 	)
 	if err != nil {
@@ -195,21 +206,21 @@ func (r *ShareRepo) UpdateRequest(ctx context.Context, req repository.ShareRecor
 	return nil
 }
 
-func (r *ShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, decidedAt time.Time, wrappedDEK []byte) (repository.ShareRecord, error) {
+func (r *ShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, decidedAt time.Time, decidedBy uuid.UUID, wrappedDEK []byte) (repository.ShareRecord, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return repository.ShareRecord{}, fmt.Errorf("begin tx for approve: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var fileID pgtype.UUID
+	var fileID, ownerID, requesterID pgtype.UUID
 	err = tx.QueryRow(ctx,
 		`UPDATE share_requests
-		 SET status = 'approved', decided_at = $1
-		 WHERE id = $2 AND status = 'pending'
-		 RETURNING file_id`,
-		decidedAt, toPgUUID(requestID),
-	).Scan(&fileID)
+		 SET status = 'approved', decided_at = $1, decided_by = $2
+		 WHERE id = $3 AND status = 'pending'
+		 RETURNING file_id, owner_id, requester_id`,
+		decidedAt, toPgUUID(decidedBy), toPgUUID(requestID),
+	).Scan(&fileID, &ownerID, &requesterID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return repository.ShareRecord{}, repository.ErrConflict
@@ -218,9 +229,9 @@ func (r *ShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, decid
 	}
 
 	_, err = tx.Exec(ctx,
-		`INSERT INTO share_keys (share_request_id, file_id, wrapped_dek, created_at)
-		 VALUES ($1, $2, $3, $4)`,
-		toPgUUID(requestID), fileID, wrappedDEK, decidedAt,
+		`INSERT INTO share_keys (share_request_id, file_id, owner_id, requester_id, wrapped_dek, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		toPgUUID(requestID), fileID, ownerID, requesterID, wrappedDEK, decidedAt,
 	)
 	if err != nil {
 		return repository.ShareRecord{}, fmt.Errorf("insert share_keys: %w", err)
@@ -235,15 +246,22 @@ func (r *ShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, decid
 
 func (r *ShareRepo) GetKeyByRequestID(ctx context.Context, requestID uuid.UUID) (repository.ShareKey, error) {
 	var (
-		k       repository.ShareKey
-		id, reqID, fID pgtype.UUID
+		k               repository.ShareKey
+		id, reqID, fID  pgtype.UUID
+		ownerID, reqID2 pgtype.UUID
+		wrapAlgorithm   pgtype.Text
+		blobVersion     pgtype.Int4
+		createdAt       pgtype.Timestamptz
+		deliveredAt     pgtype.Timestamptz
+		importedAt      pgtype.Timestamptz
+		revokedAt       pgtype.Timestamptz
 	)
 	err := r.pool.QueryRow(ctx,
-		`SELECT id, share_request_id, file_id, wrapped_dek, created_at
+		`SELECT id, share_request_id, file_id, owner_id, requester_id, wrapped_dek, wrap_algorithm, blob_version, created_at, delivered_at, imported_at, revoked_at
 		 FROM share_keys
 		 WHERE share_request_id = $1`,
 		toPgUUID(requestID),
-	).Scan(&id, &reqID, &fID, &k.WrappedDEK, &k.CreatedAt)
+	).Scan(&id, &reqID, &fID, &ownerID, &reqID2, &k.WrappedDEK, &wrapAlgorithm, &blobVersion, &createdAt, &deliveredAt, &importedAt, &revokedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return repository.ShareKey{}, repository.ErrNotFound
 	}
@@ -253,6 +271,27 @@ func (r *ShareRepo) GetKeyByRequestID(ctx context.Context, requestID uuid.UUID) 
 	k.ID = fromPgUUID(id)
 	k.ShareRequestID = fromPgUUID(reqID)
 	k.FileID = fromPgUUID(fID)
+	k.OwnerID = fromPgUUID(ownerID)
+	k.RequesterID = fromPgUUID(reqID2)
+	k.WrapAlgorithm = wrapAlgorithm.String
+	if blobVersion.Valid {
+		k.BlobVersion = int(blobVersion.Int32)
+	}
+	if createdAt.Valid {
+		k.CreatedAt = createdAt.Time
+	}
+	if deliveredAt.Valid {
+		t := deliveredAt.Time
+		k.DeliveredAt = &t
+	}
+	if importedAt.Valid {
+		t := importedAt.Time
+		k.ImportedAt = &t
+	}
+	if revokedAt.Valid {
+		t := revokedAt.Time
+		k.RevokedAt = &t
+	}
 	return k, nil
 }
 
@@ -272,10 +311,11 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 		LIMIT 1
 	`
 	var (
-		rec                    repository.ShareRecord
-		k                      repository.ShareKey
-		id, fID, ownerID, reqID, skID pgtype.UUID
+		rec                                           repository.ShareRecord
+		k                                             repository.ShareKey
+		id, fID, ownerID, reqID, skID                 pgtype.UUID
 		decidedAt, deliveredAt, importedAt, revokedAt pgtype.Timestamptz
+		decidedBy                                     pgtype.UUID
 	)
 
 	err := r.pool.QueryRow(ctx, query, toPgUUID(requesterID), toPgUUID(fileID)).Scan(
@@ -283,7 +323,7 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 		&ownerID, &rec.OwnerUsername, &rec.OwnerFingerprint,
 		&reqID, &rec.RequesterUsername, &rec.RequesterFingerprint,
 		&rec.Status, &rec.Note,
-		&rec.RequestedAt, &decidedAt, &deliveredAt, &importedAt, &revokedAt,
+		&rec.RequestedAt, &decidedAt, &decidedBy, &deliveredAt, &importedAt, &revokedAt,
 		&skID, &k.WrappedDEK, &k.CreatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -300,6 +340,10 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 	if decidedAt.Valid {
 		t := decidedAt.Time
 		rec.DecidedAt = &t
+	}
+	if decidedBy.Valid {
+		decidedByUUID := fromPgUUID(decidedBy)
+		rec.DecidedBy = &decidedByUUID
 	}
 	if deliveredAt.Valid {
 		t := deliveredAt.Time

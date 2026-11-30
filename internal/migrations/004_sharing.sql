@@ -7,6 +7,7 @@ CREATE TABLE share_requests (
     note         TEXT,
     requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     decided_at   TIMESTAMPTZ,
+    decided_by   UUID REFERENCES users(id),
     delivered_at TIMESTAMPTZ,
     imported_at  TIMESTAMPTZ,
     revoked_at   TIMESTAMPTZ,
@@ -22,12 +23,20 @@ CREATE TABLE share_keys (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     share_request_id UUID NOT NULL UNIQUE REFERENCES share_requests(id) ON DELETE CASCADE,
     file_id          UUID NOT NULL REFERENCES stored_files(id) ON DELETE CASCADE,
+    owner_id         UUID NOT NULL REFERENCES users(id),
+    requester_id     UUID NOT NULL REFERENCES users(id),
     wrapped_dek      BYTEA NOT NULL,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+    wrap_algorithm   TEXT NOT NULL DEFAULT 'rsa-oaep-sha256',
+    blob_version     INT NOT NULL DEFAULT 1,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    delivered_at     TIMESTAMPTZ,
+    imported_at      TIMESTAMPTZ,
+    revoked_at       TIMESTAMPTZ
 );
 
 CREATE INDEX idx_share_keys_request ON share_keys(share_request_id);
 CREATE INDEX idx_share_keys_file ON share_keys(file_id);
+CREATE INDEX idx_keys_requester ON share_keys(requester_id, file_id) WHERE revoked_at IS NULL;
 
 CREATE OR REPLACE FUNCTION check_share_request_transition()
 RETURNS TRIGGER AS $$

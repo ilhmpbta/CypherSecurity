@@ -43,6 +43,7 @@ func (s *Service) Approve(ctx context.Context, shareID uuid.UUID, ownerSess keys
 	if err != nil {
 		return ShareRequest{}, fmt.Errorf("unwrap file dek: %w", err)
 	}
+	defer zeroBytes(dek)
 
 	wrappedDEK, err := s.keysSvc.WrapForRequester(ctx, record.RequesterID, dek)
 	if err != nil {
@@ -50,7 +51,7 @@ func (s *Service) Approve(ctx context.Context, shareID uuid.UUID, ownerSess keys
 	}
 
 	decidedAt := s.now()
-	updatedRecord, err := s.repo.ApproveShare(ctx, shareID, decidedAt, wrappedDEK)
+	updatedRecord, err := s.repo.ApproveShare(ctx, shareID, decidedAt, ownerSess.UserID, wrappedDEK)
 	if err != nil {
 		if errors.Is(err, repository.ErrConflict) {
 			return ShareRequest{}, ErrInvalidTransition
@@ -62,7 +63,7 @@ func (s *Service) Approve(ctx context.Context, shareID uuid.UUID, ownerSess keys
 		targetID := shareID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &ownerSess.UserID,
-			Action:   "shares.approve",
+			Action:   "share.approved",
 			TargetID: &targetID,
 			Metadata: map[string]any{
 				"file_id":      record.FileID.String(),
@@ -72,4 +73,10 @@ func (s *Service) Approve(ctx context.Context, shareID uuid.UUID, ownerSess keys
 	}
 
 	return FromRecord(updatedRecord), nil
+}
+
+func zeroBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
 }

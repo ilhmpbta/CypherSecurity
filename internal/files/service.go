@@ -287,7 +287,7 @@ func (s *Service) OpenShared(ctx context.Context, fileID uuid.UUID, sess keys.Se
 		targetID := file.ID.String()
 		_ = s.auditLogger.Log(ctx, repository.AuditEvent{
 			ActorID:  &sess.UserID,
-			Action:   "files.download_shared",
+			Action:   "share.downloaded",
 			TargetID: &targetID,
 			Metadata: map[string]any{"original_name": file.OriginalName},
 		})

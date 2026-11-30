@@ -11,12 +11,12 @@ import (
 )
 
 type FakeShareRepo struct {
-	mu           sync.Mutex
-	records      map[uuid.UUID]repository.ShareRecord
-	keys         map[uuid.UUID]repository.ShareKey
-	fileRepo     repository.FileRepo
-	userRepo     repository.UserRepo
-	keypairRepo  repository.UserKeypairRepo
+	mu          sync.Mutex
+	records     map[uuid.UUID]repository.ShareRecord
+	keys        map[uuid.UUID]repository.ShareKey
+	fileRepo    repository.FileRepo
+	userRepo    repository.UserRepo
+	keypairRepo repository.UserKeypairRepo
 }
 
 func NewFakeShareRepo(fileRepo repository.FileRepo, userRepo repository.UserRepo, keypairRepo repository.UserKeypairRepo) *FakeShareRepo {
@@ -157,7 +157,7 @@ func (r *FakeShareRepo) UpdateRequest(ctx context.Context, req repository.ShareR
 	return nil
 }
 
-func (r *FakeShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, decidedAt time.Time, wrappedDEK []byte) (repository.ShareRecord, error) {
+func (r *FakeShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, decidedAt time.Time, decidedBy uuid.UUID, wrappedDEK []byte) (repository.ShareRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -171,6 +171,7 @@ func (r *FakeShareRepo) ApproveShare(ctx context.Context, requestID uuid.UUID, d
 
 	rec.Status = string(StatusApproved)
 	rec.DecidedAt = &decidedAt
+	rec.DecidedBy = &decidedBy
 	r.records[requestID] = rec
 
 	k := repository.ShareKey{

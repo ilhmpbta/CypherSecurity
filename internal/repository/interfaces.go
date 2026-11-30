@@ -130,6 +130,7 @@ type ShareRecord struct {
 	Note                 *string
 	RequestedAt          time.Time
 	DecidedAt            *time.Time
+	DecidedBy            *uuid.UUID
 	DeliveredAt          *time.Time
 	ImportedAt           *time.Time
 	RevokedAt            *time.Time
@@ -139,8 +140,15 @@ type ShareKey struct {
 	ID             uuid.UUID
 	ShareRequestID uuid.UUID
 	FileID         uuid.UUID
+	OwnerID        uuid.UUID
+	RequesterID    uuid.UUID
 	WrappedDEK     []byte
+	WrapAlgorithm  string
+	BlobVersion    int
 	CreatedAt      time.Time
+	DeliveredAt    *time.Time
+	ImportedAt     *time.Time
+	RevokedAt      *time.Time
 }
 
 type ShareRepo interface {
@@ -150,7 +158,7 @@ type ShareRepo interface {
 	ListInbox(ctx context.Context, ownerID uuid.UUID, status string) ([]ShareRecord, error)
 	ListOutgoing(ctx context.Context, requesterID uuid.UUID, status string) ([]ShareRecord, error)
 	UpdateRequest(ctx context.Context, req ShareRecord) error
-	ApproveShare(ctx context.Context, requestID uuid.UUID, decidedAt time.Time, wrappedDEK []byte) (ShareRecord, error)
+	ApproveShare(ctx context.Context, requestID uuid.UUID, decidedAt time.Time, decidedBy uuid.UUID, wrappedDEK []byte) (ShareRecord, error)
 	GetKeyByRequestID(ctx context.Context, requestID uuid.UUID) (ShareKey, error)
 	GetActiveShare(ctx context.Context, requesterID, fileID uuid.UUID) (ShareRecord, ShareKey, error)
 	GetPendingCountsByOwner(ctx context.Context, ownerID uuid.UUID) (map[uuid.UUID]int, error)
