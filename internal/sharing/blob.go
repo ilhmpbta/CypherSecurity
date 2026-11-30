@@ -36,7 +36,7 @@ type DecodedBlob struct {
 	Header     BlobHeader
 	WrappedDEK []byte
 	Signature  []byte
-	SignedData []byte 
+	SignedData []byte
 }
 
 func parseFingerprintBytes(fpStr string) ([]byte, error) {
@@ -167,7 +167,7 @@ func DecodeBlob(data []byte) (*DecodedBlob, error) {
 	}
 
 	wrappedDEK := data[HeaderSize:payloadEnd]
-	sig := data[payloadEnd+2 : len(data)]
+	sig := data[payloadEnd+2:]
 	signedData := data[:payloadEnd]
 
 	header := BlobHeader{

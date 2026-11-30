@@ -62,5 +62,5 @@ func TestMigrate_CreatesTablesAndIsIdempotent(t *testing.T) {
 
 	var n int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n))
-	require.Equal(t, 3, n, "expected exactly 3 applied migrations")
+	require.Equal(t, 4, n, "expected exactly 4 applied migrations")
 }

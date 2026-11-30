@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ilhmpbta/CypherSecurity/internal/auth"
 	"github.com/ilhmpbta/CypherSecurity/internal/config"
+	"github.com/ilhmpbta/CypherSecurity/internal/files"
 	"github.com/ilhmpbta/CypherSecurity/internal/httpapi"
 	"github.com/ilhmpbta/CypherSecurity/internal/httpapi/handlers"
 	"github.com/ilhmpbta/CypherSecurity/internal/repository"
@@ -323,8 +324,12 @@ func TestContractFiles(t *testing.T) {
 		PlaintextSize: 5, CreatedAt: contractTime,
 	}
 	listService := &fakeFileService{
-		listFn: func(context.Context, uuid.UUID) ([]repository.File, error) {
-			return []repository.File{file}, nil
+		listFn: func(context.Context, uuid.UUID) ([]files.ListedFile, error) {
+			return []files.ListedFile{{
+				ID: file.ID, OriginalName: file.OriginalName, ContentType: file.ContentType,
+				PlaintextSize: file.PlaintextSize, CreatedAt: file.CreatedAt,
+				Access: "owner", PendingRequestsCount: 0, ShareState: "none",
+			}}, nil
 		},
 	}
 	t.Run("POST /api/files → 201", func(t *testing.T) {
@@ -379,7 +384,7 @@ func TestContractFiles(t *testing.T) {
 		})
 	})
 	t.Run("GET /api/files → 500", func(t *testing.T) {
-		svc := &fakeFileService{listFn: func(context.Context, uuid.UUID) ([]repository.File, error) {
+		svc := &fakeFileService{listFn: func(context.Context, uuid.UUID) ([]files.ListedFile, error) {
 			return nil, errors.New("backend unavailable")
 		}}
 		rec := contractRequest(t, newContractRouter(t, nil, svc, nil, nil, 0), http.MethodGet, "/api/files", nil, true, false)
