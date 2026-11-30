@@ -297,7 +297,12 @@ func (r *ShareRepo) GetKeyByRequestID(ctx context.Context, requestID uuid.UUID) 
 
 func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid.UUID) (repository.ShareRecord, repository.ShareKey, error) {
 	query := `
-		SELECT ` + selectShareRecordFields + `, sk.id, sk.wrapped_dek, sk.created_at
+		SELECT sr.id, sr.file_id, f.original_name,
+			sr.owner_id, u_owner.username, COALESCE(kp_owner.fingerprint, ''),
+			sr.requester_id, u_req.username, COALESCE(kp_req.fingerprint, ''),
+			sr.status, sr.note,
+			sr.requested_at, sr.decided_at, sr.decided_by, sr.delivered_at, sr.imported_at, sr.revoked_at,
+			sk.id, sk.wrapped_dek, sk.created_at
 		FROM share_requests sr
 		JOIN stored_files f ON f.id = sr.file_id
 		JOIN users u_owner ON u_owner.id = sr.owner_id
@@ -306,7 +311,7 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 		LEFT JOIN user_keypairs kp_req ON kp_req.user_id = sr.requester_id
 		JOIN share_keys sk ON sk.share_request_id = sr.id
 		WHERE sr.requester_id = $1 AND sr.file_id = $2
-		  AND sr.status = 'approved' AND sr.imported_at IS NOT NULL AND sr.revoked_at IS NULL
+		AND sr.status = 'approved' AND sr.imported_at IS NOT NULL AND sr.revoked_at IS NULL
 		ORDER BY sr.requested_at DESC
 		LIMIT 1
 	`
