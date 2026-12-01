@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { login, register, logout, me } from '@/api/auth'
+import { useDriveStore } from './drive'
 import type { User } from '@/api/auth'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -52,6 +53,7 @@ export const useAuthStore = defineStore('auth', () => {
       await logout()
     } finally {
       user.value = null
+      useDriveStore().clear()
       loading.value = false
     }
   }

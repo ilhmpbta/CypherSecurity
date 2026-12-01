@@ -1,80 +1,99 @@
-// Type contract first — §3.9
-
 export interface User {
-  id: string
-  username: string
-  publicKey: string
+  id: string;
+  username: string;
+  created_at: string;
 }
 
 export interface ListedFile {
-  id: string
-  name: string
-  size: number
-  mimeType: string
-  createdAt: string
-  ownerId: string
-  ownerName: string
+  id: string;
+  original_name: string;
+  content_type: string;
+  plaintext_size: number;
+  created_at: string;
+  pending_requests_count: number;
 }
 
 export interface SharedFile {
-  id: string
-  name: string
-  size: number
-  mimeType: string
-  createdAt: string
-  ownerId: string
-  ownerName: string
-  shareId: string
+  id: string;
+  original_name: string;
+  content_type: string;
+  plaintext_size: number;
+  created_at: string;
+  owner_id: string;
+  owner_username: string;
+  unlocked_at: string;
+}
+
+export interface MessageUser {
+  id: string;
+  username: string;
 }
 
 export interface Message {
-  id: string
-  subject: string
-  body: string
-  fromId: string
-  fromName: string
-  toId: string
-  toName: string
-  createdAt: string
-  readAt: string | null
+  id: string;
+  sender: MessageUser;
+  recipient: MessageUser;
+  subject: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
 }
 
 export interface ShareIdentity {
-  id: string
-  name: string
-  publicKey: string
+  id: string;
+  username: string;
+  fingerprint: string;
 }
 
 export interface ShareInvitation {
-  id: string
-  fileId: string
-  fileName: string
-  fromId: string
-  fromName: string
-  toId: string
-  toName: string
-  status: 'pending' | 'accepted' | 'revoked'
-  createdAt: string
-  respondedAt: string | null
-  // Enriched on verify:
-  shareIdentity?: ShareIdentity
+  id: string;
+  file_id: string;
+  file_name: string;
+  owner: ShareIdentity;
+  recipient: ShareIdentity;
+  status: "pending" | "approved" | "rejected" | "revoked";
+  note: string | null;
+  requested_at: string;
+  decided_at: string | null;
+  delivered_at: string | null;
+  imported_at: string | null;
+  revoked_at: string | null;
+  recipient_accepted_at: string | null;
 }
 
 export interface VerifySignature {
-  algorithm: 'ed25519'
-  publicKey: string
-  signature: string
-  data: string
+  valid: boolean;
+  reason: "content_modified" | "unknown_signer" | null;
+  signer: { user_id: string; username: string; fingerprint: string };
+  signed_at: string;
+  certificate: {
+    subject: string;
+    issuer: string;
+    serial: string;
+    not_before: string;
+    not_after: string;
+  };
 }
 
 export interface VerifyResponse {
-  valid: boolean
-  shareIdentity?: ShareIdentity
-  fileId?: string
+  file_id: string;
+  signed: boolean;
+  valid: boolean;
+  reason: "content_modified" | "unknown_signer" | "no_signature" | null;
+  signatures: VerifySignature[];
 }
 
 export interface SignResponse {
-  signature: string
-  algorithm: 'ed25519'
-  publicKey: string
+  id: string;
+  original_name: string;
+  content_type: string;
+  plaintext_size: number;
+  signatures: {
+    valid: boolean;
+    signer_id: string;
+    signed_at: string;
+    reason: string | null;
+    certificate_subject: string | null;
+    certificate_expires_at: string | null;
+  }[];
 }

@@ -8,6 +8,7 @@ import SentView from '@/views/SentView.vue'
 import ComposeView from '@/views/ComposeView.vue'
 import DriveView from '@/views/DriveView.vue'
 import SharedWithMeView from '@/views/SharedWithMeView.vue'
+import FileDetailView from '@/views/FileDetailView.vue'
 import AuditView from '@/views/AuditView.vue'
 
 const PROTECTED_ROUTES = [
@@ -55,6 +56,10 @@ const router = createRouter({
     {
       path: '/drive/shared',
       component: SharedWithMeView,
+    },
+    {
+      path: '/drive/:id',
+      component: FileDetailView,
     },
     {
       path: '/audit',
