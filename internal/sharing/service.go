@@ -382,6 +382,10 @@ func (s *Service) ListOutgoing(ctx context.Context, requesterID uuid.UUID, statu
 	return out, nil
 }
 
+func (s *Service) GetPendingCountsByOwner(ctx context.Context, ownerID uuid.UUID) (map[uuid.UUID]int, error) {
+	return s.repo.GetPendingCountsByOwner(ctx, ownerID)
+}
+
 func (s *Service) GetSharingMeta(ctx context.Context, userID uuid.UUID, files []repository.File) (map[uuid.UUID]FileShareMeta, error) {
 	pendingCounts, err := s.repo.GetPendingCountsByOwner(ctx, userID)
 	if err != nil {

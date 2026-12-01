@@ -31,18 +31,16 @@ type AuditLogger interface {
 type SharingService interface {
 	GetActiveShare(ctx context.Context, requesterID, fileID uuid.UUID) (*sharing.ActiveShare, error)
 	GetSharingMeta(ctx context.Context, userID uuid.UUID, files []repository.File) (map[uuid.UUID]sharing.FileShareMeta, error)
+	GetPendingCountsByOwner(ctx context.Context, ownerID uuid.UUID) (map[uuid.UUID]int, error)
 }
 
 type ListedFile struct {
-	ID                   uuid.UUID  `json:"id"`
-	OriginalName         string     `json:"original_name"`
-	ContentType          string     `json:"content_type"`
-	PlaintextSize        int64      `json:"plaintext_size"`
-	CreatedAt            time.Time  `json:"created_at"`
-	Access               string     `json:"access"`
-	MyPendingRequestID   *uuid.UUID `json:"my_pending_request_id"`
-	PendingRequestsCount int        `json:"pending_requests_count"`
-	ShareState           string     `json:"share_state,omitempty"`
+	ID                   uuid.UUID `json:"id"`
+	OriginalName         string    `json:"original_name"`
+	ContentType          string    `json:"content_type"`
+	PlaintextSize        int64     `json:"plaintext_size"`
+	CreatedAt            time.Time `json:"created_at"`
+	PendingRequestsCount int       `json:"pending_requests_count"`
 }
 
 // Service orchestrates upload, download, and authorization.
@@ -311,22 +309,14 @@ func (drc *decryptReadCloser) Close() error {
 }
 
 func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]ListedFile, error) {
-	var (
-		rawFiles []repository.File
-		err      error
-	)
-	if s.sharingSvc != nil {
-		rawFiles, err = s.repo.ListAll(ctx)
-	} else {
-		rawFiles, err = s.repo.ListByOwner(ctx, userID)
-	}
+	rawFiles, err := s.repo.ListByOwner(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
-	var metaMap map[uuid.UUID]sharing.FileShareMeta
+	var pendingCounts map[uuid.UUID]int
 	if s.sharingSvc != nil && len(rawFiles) > 0 {
-		metaMap, err = s.sharingSvc.GetSharingMeta(ctx, userID, rawFiles)
+		pendingCounts, err = s.sharingSvc.GetPendingCountsByOwner(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -334,18 +324,9 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]ListedFile, err
 
 	out := make([]ListedFile, len(rawFiles))
 	for i, f := range rawFiles {
-		access := "owner"
-		var myPendingID *uuid.UUID
 		pendingCount := 0
-		shareState := "none"
-
-		if meta, ok := metaMap[f.ID]; ok {
-			access = meta.Access
-			myPendingID = meta.MyPendingRequestID
-			pendingCount = meta.PendingRequestsCount
-			shareState = meta.ShareState
-		} else if f.OwnerID != userID {
-			access = "shared"
+		if pendingCounts != nil {
+			pendingCount = pendingCounts[f.ID]
 		}
 
 		out[i] = ListedFile{
@@ -354,12 +335,103 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]ListedFile, err
 			ContentType:          f.ContentType,
 			PlaintextSize:        f.PlaintextSize,
 			CreatedAt:            f.CreatedAt,
-			Access:               access,
-			MyPendingRequestID:   myPendingID,
 			PendingRequestsCount: pendingCount,
-			ShareState:           shareState,
 		}
 	}
+	return out, nil
+}
+
+// SharedFile represents a file that the user has unlocked from another user.
+type SharedFile struct {
+	ID            uuid.UUID `json:"id"`
+	OriginalName  string    `json:"original_name"`
+	ContentType   string    `json:"content_type"`
+	PlaintextSize int64     `json:"plaintext_size"`
+	CreatedAt     time.Time `json:"created_at"`
+	OwnerID       uuid.UUID `json:"owner_id"`
+	OwnerUsername string    `json:"owner_username"`
+	UnlockedAt    time.Time `json:"unlocked_at"`
+}
+
+func (s *Service) ListSharedWithMe(ctx context.Context, userID uuid.UUID) ([]SharedFile, error) {
+	rawFiles, err := s.repo.ListImportedShared(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(rawFiles) == 0 {
+		return []SharedFile{}, nil
+	}
+
+	return s.getSharedFileDetails(ctx, userID, rawFiles)
+}
+
+func (s *Service) getSharedFileDetails(ctx context.Context, userID uuid.UUID, files []repository.File) ([]SharedFile, error) {
+	if len(files) == 0 {
+		return []SharedFile{}, nil
+	}
+
+	if s.sharingSvc == nil {
+		out := make([]SharedFile, len(files))
+		for i, f := range files {
+			out[i] = SharedFile{
+				ID:            f.ID,
+				OriginalName:  f.OriginalName,
+				ContentType:   f.ContentType,
+				PlaintextSize: f.PlaintextSize,
+				CreatedAt:     f.CreatedAt,
+				OwnerID:       f.OwnerID,
+			}
+		}
+		return out, nil
+	}
+
+	shareRepo, ok := s.sharingSvc.(interface {
+		GetRequesterShares(ctx context.Context, requesterID uuid.UUID) ([]sharing.ShareRequest, error)
+	})
+	if !ok {
+		out := make([]SharedFile, len(files))
+		for i, f := range files {
+			out[i] = SharedFile{
+				ID:            f.ID,
+				OriginalName:  f.OriginalName,
+				ContentType:   f.ContentType,
+				PlaintextSize: f.PlaintextSize,
+				CreatedAt:     f.CreatedAt,
+				OwnerID:       f.OwnerID,
+			}
+		}
+		return out, nil
+	}
+
+	requesterShares, err := shareRepo.GetRequesterShares(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	shareMap := make(map[uuid.UUID]sharing.ShareRequest)
+	for _, sr := range requesterShares {
+		if sr.Status == sharing.StatusApproved && sr.ImportedAt != nil && sr.RevokedAt == nil {
+			shareMap[sr.FileID] = sr
+		}
+	}
+
+	out := make([]SharedFile, 0, len(files))
+	for _, f := range files {
+		if sr, ok := shareMap[f.ID]; ok {
+			out = append(out, SharedFile{
+				ID:            f.ID,
+				OriginalName:  f.OriginalName,
+				ContentType:   f.ContentType,
+				PlaintextSize: f.PlaintextSize,
+				CreatedAt:     f.CreatedAt,
+				OwnerID:       f.OwnerID,
+				OwnerUsername: sr.Owner.Username,
+				UnlockedAt:    *sr.ImportedAt,
+			})
+		}
+	}
+
 	return out, nil
 }
 

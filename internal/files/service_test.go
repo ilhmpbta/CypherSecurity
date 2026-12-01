@@ -21,12 +21,25 @@ import (
 )
 
 type fakeFileRepo struct {
-	mu    sync.Mutex
-	files map[uuid.UUID]repository.File
+	mu          sync.Mutex
+	files       map[uuid.UUID]repository.File
+	sharedFiles map[uuid.UUID]map[uuid.UUID]bool // requesterID -> fileID
 }
 
 func newFakeFileRepo() *fakeFileRepo {
-	return &fakeFileRepo{files: make(map[uuid.UUID]repository.File)}
+	return &fakeFileRepo{
+		files:       make(map[uuid.UUID]repository.File),
+		sharedFiles: make(map[uuid.UUID]map[uuid.UUID]bool),
+	}
+}
+
+func (f *fakeFileRepo) AddImportedShared(requesterID uuid.UUID, fileID uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sharedFiles[requesterID] == nil {
+		f.sharedFiles[requesterID] = make(map[uuid.UUID]bool)
+	}
+	f.sharedFiles[requesterID][fileID] = true
 }
 
 func (f *fakeFileRepo) Create(ctx context.Context, file repository.File) (repository.File, error) {
@@ -68,12 +81,14 @@ func (f *fakeFileRepo) ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]re
 	return list, nil
 }
 
-func (f *fakeFileRepo) ListAll(ctx context.Context) ([]repository.File, error) {
+func (f *fakeFileRepo) ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]repository.File, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var list []repository.File
-	for _, file := range f.files {
-		list = append(list, file)
+	for fileID := range f.sharedFiles[requesterID] {
+		if file, ok := f.files[fileID]; ok {
+			list = append(list, file)
+		}
 	}
 	return list, nil
 }

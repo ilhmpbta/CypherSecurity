@@ -148,8 +148,8 @@ func TestShares_AcceptanceFlow(t *testing.T) {
 	pdfContent := generateValidTestPDFBytes()
 	fileID := uploadTestFile(t, router, alice, "confidential.pdf", pdfContent)
 
-	// Bob list files
-	t.Run("GET /api/files - Bob discovers Alice's file", func(t *testing.T) {
+	// Bob list files - vault privacy: Bob should NOT see Alice's file
+	t.Run("GET /api/files - Bob sees empty list", func(t *testing.T) {
 		req := bob.newRequest(http.MethodGet, "/api/files", nil)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -157,27 +157,16 @@ func TestShares_AcceptanceFlow(t *testing.T) {
 
 		var res struct {
 			Files []struct {
-				ID                 string  `json:"id"`
-				OriginalName       string  `json:"original_name"`
-				Access             string  `json:"access"`
-				MyPendingRequestID *string `json:"my_pending_request_id"`
+				ID string `json:"id"`
 			} `json:"files"`
 		}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
-		var found bool
-		for _, f := range res.Files {
-			if f.ID == fileID {
-				found = true
-				assert.Equal(t, "shared", f.Access)
-				assert.Nil(t, f.MyPendingRequestID)
-			}
-		}
-		assert.True(t, found, "Alice's file should be listed for Bob")
+		assert.Empty(t, res.Files, "Bob's file list should be empty (vault privacy)")
 	})
 
 	var shareID string
 
-	// Bob requests access and create 201 
+	// Bob requests access and create 201
 	t.Run("POST /api/shares - Bob requests access", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"file_id": fileID, "note": "Please grant access"})
 		req := bob.newRequest(http.MethodPost, "/api/shares", bytes.NewReader(body))
@@ -192,7 +181,7 @@ func TestShares_AcceptanceFlow(t *testing.T) {
 		shareID = res["id"].(string)
 	})
 
-	// Duplicate pending request 
+	// Duplicate pending request
 	t.Run("POST /api/shares - Duplicate request returns 200 with existing row", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"file_id": fileID, "note": "Duplicate request"})
 		req := bob.newRequest(http.MethodPost, "/api/shares", bytes.NewReader(body))
@@ -268,9 +257,9 @@ func TestShares_AcceptanceFlow(t *testing.T) {
 	// Import without pending request 404
 	t.Run("POST /api/shares/import - Import without request returns 404", func(t *testing.T) {
 		fakeReq := sharing.ShareRequest{
-			ID:     uuid.New(),
-			FileID: uuid.MustParse(fileID),
-			Owner:  sharing.ShareIdentity{Fingerprint: "0123456789012345678901234567890123456789012345678901234567890123"},
+			ID:        uuid.New(),
+			FileID:    uuid.MustParse(fileID),
+			Owner:     sharing.ShareIdentity{Fingerprint: "0123456789012345678901234567890123456789012345678901234567890123"},
 			Requester: sharing.ShareIdentity{Fingerprint: "0123456789012345678901234567890123456789012345678901234567890123"},
 		}
 		dummyBlob, err := sharing.EncodeBlob(fakeReq, []byte("key"), func(d []byte) ([]byte, error) {
@@ -285,7 +274,7 @@ func TestShares_AcceptanceFlow(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
-	// Bob import valid .cskey 200 
+	// Bob import valid .cskey 200
 	t.Run("POST /api/shares/import - Bob imports valid cskey", func(t *testing.T) {
 		req := bob.newRequest(http.MethodPost, "/api/shares/import", bytes.NewReader(cskeyBlob))
 		req.Header.Set("Content-Type", "application/octet-stream")
@@ -303,7 +292,7 @@ func TestShares_AcceptanceFlow(t *testing.T) {
 		assert.Equal(t, pdfContent, w.Body.Bytes())
 	})
 
-	// Alice revoke share 200 
+	// Alice revoke share 200
 	t.Run("POST /api/shares/{id}/revoke - Alice revokes access", func(t *testing.T) {
 		req := alice.newRequest(http.MethodPost, "/api/shares/"+shareID+"/revoke", nil)
 		w := httptest.NewRecorder()

@@ -52,12 +52,9 @@ func (m *memoryFileRepoForHandlers) ListByOwner(ctx context.Context, ownerID uui
 	}
 	return out, nil
 }
-func (m *memoryFileRepoForHandlers) ListAll(ctx context.Context) ([]repository.File, error) {
-	var out []repository.File
-	for _, f := range m.files {
-		out = append(out, f)
-	}
-	return out, nil
+func (m *memoryFileRepoForHandlers) ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]repository.File, error) {
+	// Fake implementation returns empty
+	return []repository.File{}, nil
 }
 func (m *memoryFileRepoForHandlers) DeleteByOwner(ctx context.Context, id, ownerID uuid.UUID) error {
 	f, ok := m.files[id]
@@ -155,7 +152,7 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 
 	var shareID string
 
-	// Bob request access and create 201 
+	// Bob request access and create 201
 	t.Run("POST /api/shares - B requests access", func(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"file_id": file.ID, "note": "Please share"})
 		req := httptest.NewRequest(http.MethodPost, "/api/shares", bytes.NewReader(body))
@@ -212,7 +209,7 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, w.Code)
 	})
 
-	// Alice approve 200 
+	// Alice approve 200
 	t.Run("POST /api/shares/{id}/approve - Owner approves", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/shares/"+shareID+"/approve", nil)
 		req.SetPathValue("id", shareID)
@@ -228,7 +225,7 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 		assert.Equal(t, "approved", res["status"])
 	})
 
-	// Alice export .cskey 200 
+	// Alice export .cskey 200
 	var cskeyBlob []byte
 	t.Run("GET /api/shares/{id}/export - Owner exports cskey", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/shares/"+shareID+"/export", nil)
@@ -268,9 +265,9 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 	// Import without pending request 404
 	t.Run("POST /api/shares/import - Import without request returns 404", func(t *testing.T) {
 		fakeReq := sharing.ShareRequest{
-			ID:     uuid.New(),
-			FileID: file.ID,
-			Owner:  sharing.ShareIdentity{Fingerprint: "0123456789012345678901234567890123456789012345678901234567890123"},
+			ID:        uuid.New(),
+			FileID:    file.ID,
+			Owner:     sharing.ShareIdentity{Fingerprint: "0123456789012345678901234567890123456789012345678901234567890123"},
 			Requester: sharing.ShareIdentity{Fingerprint: "0123456789012345678901234567890123456789012345678901234567890123"},
 		}
 		dummyBlob, err := sharing.EncodeBlob(fakeReq, []byte("key"), func(d []byte) ([]byte, error) {
@@ -287,7 +284,7 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
-	// Bob imports valid .cskey 200 
+	// Bob imports valid .cskey 200
 	t.Run("POST /api/shares/import - Valid import succeeds", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/shares/import", bytes.NewReader(cskeyBlob))
 		req.Header.Set("Content-Type", "application/octet-stream")
@@ -303,7 +300,7 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 		assert.NotNil(t, res["imported_at"])
 	})
 
-	// Reimport 200 
+	// Reimport 200
 	t.Run("POST /api/shares/import - Idempotent re-import", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/shares/import", bytes.NewReader(cskeyBlob))
 		req.Header.Set("Content-Type", "application/octet-stream")
@@ -314,7 +311,7 @@ func TestSharesHandler_AcceptanceSuite(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 	})
 
-	// Alice revoke share 200 
+	// Alice revoke share 200
 	t.Run("POST /api/shares/{id}/revoke - Alice revokes access", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/shares/"+shareID+"/revoke", nil)
 		req.SetPathValue("id", shareID)

@@ -1,16 +1,22 @@
 {
   "name": "cyphersecurity-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "npm run clean && tsc && node -e \"const fs=require('fs'); fs.mkdirSync('dist',{recursive:true}); fs.copyFileSync('index.html','dist/index.html'); fs.copyFileSync('src/style.css','dist/style.css')\"",
-    "mock": "tsx mock/server.ts",
-    "mock:smoke": "tsx mock/smoke.ts"
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('dist/.gitkeep','')\"",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "vue": "^3.4.0",
+    "vue-router": "^4.3.0",
+    "pinia": "^2.1.0"
   },
   "devDependencies": {
-    "tsx": "^4.19.2",
+    "@vitejs/plugin-vue": "^5.0.0",
+    "vite": "^5.0.0",
+    "vue-tsc": "^2.0.0",
     "typescript": "^5.4.0"
   }
 }

@@ -52,12 +52,9 @@ func (m *mockFileRepo) ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]re
 	return out, nil
 }
 
-func (m *mockFileRepo) ListAll(ctx context.Context) ([]repository.File, error) {
-	var out []repository.File
-	for _, f := range m.files {
-		out = append(out, f)
-	}
-	return out, nil
+func (m *mockFileRepo) ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]repository.File, error) {
+	// Fake implementation returns empty
+	return []repository.File{}, nil
 }
 
 func (m *mockFileRepo) DeleteByOwner(ctx context.Context, id, ownerID uuid.UUID) error {
@@ -158,7 +155,7 @@ func TestSharingLifecycle_FullFlow(t *testing.T) {
 	assert.Equal(t, StatusPending, req.Status)
 	assert.Equal(t, "financial_report.pdf", req.FileName)
 
-	// Duplicate request return 200 
+	// Duplicate request return 200
 	dupReq, created, err := svc.Request(ctx, requesterID, file.ID, "Duplicate request")
 	require.NoError(t, err)
 	assert.False(t, created)

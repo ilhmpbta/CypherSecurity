@@ -56,12 +56,9 @@ func (m *memoryFileRepo) ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]
 	}
 	return list, nil
 }
-func (m *memoryFileRepo) ListAll(ctx context.Context) ([]repository.File, error) {
-	var list []repository.File
-	for _, f := range m.items {
-		list = append(list, f)
-	}
-	return list, nil
+func (m *memoryFileRepo) ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]repository.File, error) {
+	// Fake implementation returns empty
+	return []repository.File{}, nil
 }
 func (m *memoryFileRepo) DeleteByOwner(ctx context.Context, id, ownerID uuid.UUID) error {
 	f, ok := m.items[id]

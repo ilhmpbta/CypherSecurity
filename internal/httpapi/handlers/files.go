@@ -105,6 +105,24 @@ func (h *FilesHandler) List(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *FilesHandler) ListSharedWithMe(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFromContext(r.Context())
+	if !ok || user == nil {
+		respondError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	filesList, err := h.fileSvc.ListSharedWithMe(r.Context(), user.ID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "list failed")
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]any{
+		"files": filesList,
+	})
+}
+
 func (h *FilesHandler) Download(w http.ResponseWriter, r *http.Request) {
 	user, ok := middleware.UserFromContext(r.Context())
 	if !ok || user == nil {

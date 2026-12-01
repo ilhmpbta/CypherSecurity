@@ -21,6 +21,7 @@ type AuthService interface {
 type FileService interface {
 	Upload(ctx context.Context, ownerID uuid.UUID, reader io.Reader, contentType, originalName string) (repository.File, error)
 	List(ctx context.Context, ownerID uuid.UUID) ([]files.ListedFile, error)
+	ListSharedWithMe(ctx context.Context, userID uuid.UUID) ([]files.SharedFile, error)
 	Download(ctx context.Context, id, ownerID uuid.UUID) (io.ReadCloser, repository.File, error)
 	OpenShared(ctx context.Context, id uuid.UUID, keysSess keys.Session) (io.ReadCloser, repository.File, error)
 	Delete(ctx context.Context, id, ownerID uuid.UUID) error

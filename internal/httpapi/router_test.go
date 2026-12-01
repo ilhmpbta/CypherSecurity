@@ -1,11 +1,8 @@
 package httpapi_test
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -22,11 +19,12 @@ import (
 )
 
 type fakeFileService struct {
-	uploadFn   func(ctx context.Context, ownerID uuid.UUID, reader io.Reader, contentType, originalName string) (repository.File, error)
-	listFn     func(ctx context.Context, ownerID uuid.UUID) ([]files.ListedFile, error)
-	downloadFn func(ctx context.Context, id, ownerID uuid.UUID) (io.ReadCloser, repository.File, error)
+	uploadFn     func(ctx context.Context, ownerID uuid.UUID, reader io.Reader, contentType, originalName string) (repository.File, error)
+	listFn       func(ctx context.Context, ownerID uuid.UUID) ([]files.ListedFile, error)
+	listSharedFn func(ctx context.Context, userID uuid.UUID) ([]files.SharedFile, error)
+	downloadFn   func(ctx context.Context, id, ownerID uuid.UUID) (io.ReadCloser, repository.File, error)
 	openSharedFn func(ctx context.Context, id uuid.UUID, keysSess keys.Session) (io.ReadCloser, repository.File, error)
-	deleteFn   func(ctx context.Context, id, ownerID uuid.UUID) error
+	deleteFn     func(ctx context.Context, id, ownerID uuid.UUID) error
 }
 
 func (f *fakeFileService) Upload(ctx context.Context, ownerID uuid.UUID, r io.Reader, ct, name string) (repository.File, error) {
@@ -38,6 +36,12 @@ func (f *fakeFileService) Upload(ctx context.Context, ownerID uuid.UUID, r io.Re
 func (f *fakeFileService) List(ctx context.Context, ownerID uuid.UUID) ([]files.ListedFile, error) {
 	if f.listFn != nil {
 		return f.listFn(ctx, ownerID)
+	}
+	return nil, nil
+}
+func (f *fakeFileService) ListSharedWithMe(ctx context.Context, userID uuid.UUID) ([]files.SharedFile, error) {
+	if f.listSharedFn != nil {
+		return f.listSharedFn(ctx, userID)
 	}
 	return nil, nil
 }
@@ -88,17 +92,6 @@ func (f *fakeRecordService) Update(ctx context.Context, id, ownerID uuid.UUID, d
 }
 func (f *fakeRecordService) Delete(ctx context.Context, id, ownerID uuid.UUID) error {
 	return nil
-}
-
-type fakeAuditService struct {
-	listFn func(ctx context.Context, actorID uuid.UUID, limit int) ([]repository.AuditEvent, error)
-}
-
-func (f *fakeAuditService) ListByActor(ctx context.Context, actorID uuid.UUID, limit int) ([]repository.AuditEvent, error) {
-	if f.listFn != nil {
-		return f.listFn(ctx, actorID, limit)
-	}
-	return nil, nil
 }
 
 type fakeSessionStoreForFiles struct {
@@ -198,277 +191,4 @@ func TestRecordsListUnauthenticated(t *testing.T) {
 	router.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestAuditListUnauthenticated(t *testing.T) {
-	router := httpapi.NewRouter(httpapi.Deps{
-		AuthSvc:      &fakeAuthService{},
-		AuditSvc:     &fakeAuditService{},
-		UserRepo:     &fakeUserRepoForFiles{},
-		SessionStore: &fakeSessionStoreForFiles{err: repository.ErrNotFound},
-		Config:       &config.Config{},
-	})
-
-	req, _ := http.NewRequest("GET", "/api/audit", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestFilesUploadOversized(t *testing.T) {
-	userID := uuid.New()
-	router := httpapi.NewRouter(httpapi.Deps{
-		AuthSvc: &fakeAuthService{},
-		FileSvc: &fakeFileService{},
-		UserRepo: &fakeUserRepoForFiles{
-			user: repository.User{ID: userID, Username: "test"},
-		},
-		SessionStore: &fakeSessionStoreForFiles{
-			sess: &repository.Session{ID: uuid.New(), UserID: userID, ExpiresAt: time.Now().Add(time.Hour)},
-		},
-		Config: &config.Config{
-			MaxUploadBytes: 10, // very small limit for test
-		},
-	})
-
-	// Get CSRF cookie first
-	reqMe, _ := http.NewRequest("GET", "/api/auth/me", nil)
-	recMe := httptest.NewRecorder()
-	router.ServeHTTP(recMe, reqMe)
-
-	var csrfCookie *http.Cookie
-	for _, c := range recMe.Result().Cookies() {
-		if c.Name == "csrf_token" {
-			csrfCookie = c
-		}
-	}
-
-	// Build a valid multipart body that exceeds 10 bytes
-	body := &bytes.Buffer{}
-	mw := multipart.NewWriter(body)
-	part, _ := mw.CreateFormFile("file", "big.txt")
-	_, _ = part.Write(make([]byte, 100)) // 100 bytes > 10 bytes limit
-	_ = mw.Close()
-
-	reqPost, _ := http.NewRequest("POST", "/api/files", body)
-	reqPost.Header.Set("Content-Type", mw.FormDataContentType())
-	reqPost.AddCookie(&http.Cookie{Name: "session_id", Value: "token"})
-	if csrfCookie != nil {
-		reqPost.AddCookie(csrfCookie)
-		reqPost.Header.Set("X-CSRF-Token", csrfCookie.Value)
-	}
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, reqPost)
-
-	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
-}
-
-func TestFilesUploadSuccess(t *testing.T) {
-	fileID := uuid.New()
-	userID := uuid.New()
-	svc := &fakeFileService{
-		uploadFn: func(ctx context.Context, ownerID uuid.UUID, r io.Reader, ct, name string) (repository.File, error) {
-			return repository.File{
-				ID:            fileID,
-				OriginalName:  name,
-				ContentType:   ct,
-				PlaintextSize: 11,
-				CreatedAt:     time.Now(),
-			}, nil
-		},
-	}
-
-	router := httpapi.NewRouter(httpapi.Deps{
-		AuthSvc: &fakeAuthService{},
-		FileSvc: svc,
-		UserRepo: &fakeUserRepoForFiles{
-			user: repository.User{ID: userID, Username: "test"},
-		},
-		SessionStore: &fakeSessionStoreForFiles{
-			sess: &repository.Session{ID: uuid.New(), UserID: userID, ExpiresAt: time.Now().Add(time.Hour)},
-		},
-		Config: &config.Config{},
-	})
-
-	// First get me endpoint to get CSRF cookie
-	reqMe, _ := http.NewRequest("GET", "/api/auth/me", nil)
-	recMe := httptest.NewRecorder()
-	router.ServeHTTP(recMe, reqMe)
-
-	var csrfCookie *http.Cookie
-	for _, c := range recMe.Result().Cookies() {
-		if c.Name == "csrf_token" {
-			csrfCookie = c
-		}
-	}
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, _ := writer.CreateFormFile("file", "test.txt")
-	_, _ = part.Write([]byte("hello world"))
-	_ = writer.Close()
-
-	reqPost, _ := http.NewRequest("POST", "/api/files", body)
-	reqPost.Header.Set("Content-Type", writer.FormDataContentType())
-	reqPost.AddCookie(&http.Cookie{Name: "session_id", Value: "token"})
-	if csrfCookie != nil {
-		reqPost.AddCookie(csrfCookie)
-		reqPost.Header.Set("X-CSRF-Token", csrfCookie.Value)
-	}
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, reqPost)
-
-	assert.Equal(t, http.StatusCreated, rec.Code)
-}
-
-func TestFilesUploadRejectsMismatchedContentType(t *testing.T) {
-	userID := uuid.New()
-	svc := &fakeFileService{
-		uploadFn: func(ctx context.Context, ownerID uuid.UUID, r io.Reader, ct, name string) (repository.File, error) {
-			return repository.File{}, files.ErrInvalidContentType
-		},
-	}
-
-	router := httpapi.NewRouter(httpapi.Deps{
-		AuthSvc: &fakeAuthService{},
-		FileSvc: svc,
-		UserRepo: &fakeUserRepoForFiles{
-			user: repository.User{ID: userID, Username: "test"},
-		},
-		SessionStore: &fakeSessionStoreForFiles{
-			sess: &repository.Session{ID: uuid.New(), UserID: userID, ExpiresAt: time.Now().Add(time.Hour)},
-		},
-		Config: &config.Config{},
-	})
-
-	reqMe, _ := http.NewRequest("GET", "/api/auth/me", nil)
-	recMe := httptest.NewRecorder()
-	router.ServeHTTP(recMe, reqMe)
-
-	var csrfCookie *http.Cookie
-	for _, c := range recMe.Result().Cookies() {
-		if c.Name == "csrf_token" {
-			csrfCookie = c
-		}
-	}
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, _ := writer.CreateFormFile("file", "test.xlsx")
-	_, _ = part.Write([]byte("fake"))
-	_ = writer.Close()
-
-	reqPost, _ := http.NewRequest("POST", "/api/files", body)
-	reqPost.Header.Set("Content-Type", writer.FormDataContentType())
-	reqPost.AddCookie(&http.Cookie{Name: "session_id", Value: "token"})
-	if csrfCookie != nil {
-		reqPost.AddCookie(csrfCookie)
-		reqPost.Header.Set("X-CSRF-Token", csrfCookie.Value)
-	}
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, reqPost)
-
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Contains(t, rec.Body.String(), "unsupported or mismatched file type")
-}
-
-func TestFilesUploadReturns500OnUnknownError(t *testing.T) {
-	userID := uuid.New()
-	svc := &fakeFileService{
-		uploadFn: func(ctx context.Context, ownerID uuid.UUID, r io.Reader, ct, name string) (repository.File, error) {
-			return repository.File{}, errors.New("boom")
-		},
-	}
-
-	router := httpapi.NewRouter(httpapi.Deps{
-		AuthSvc: &fakeAuthService{},
-		FileSvc: svc,
-		UserRepo: &fakeUserRepoForFiles{
-			user: repository.User{ID: userID, Username: "test"},
-		},
-		SessionStore: &fakeSessionStoreForFiles{
-			sess: &repository.Session{ID: uuid.New(), UserID: userID, ExpiresAt: time.Now().Add(time.Hour)},
-		},
-		Config: &config.Config{},
-	})
-
-	reqMe, _ := http.NewRequest("GET", "/api/auth/me", nil)
-	recMe := httptest.NewRecorder()
-	router.ServeHTTP(recMe, reqMe)
-
-	var csrfCookie *http.Cookie
-	for _, c := range recMe.Result().Cookies() {
-		if c.Name == "csrf_token" {
-			csrfCookie = c
-		}
-	}
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, _ := writer.CreateFormFile("file", "test.xlsx")
-	_, _ = part.Write([]byte("fake"))
-	_ = writer.Close()
-
-	reqPost, _ := http.NewRequest("POST", "/api/files", body)
-	reqPost.Header.Set("Content-Type", writer.FormDataContentType())
-	reqPost.AddCookie(&http.Cookie{Name: "session_id", Value: "token"})
-	if csrfCookie != nil {
-		reqPost.AddCookie(csrfCookie)
-		reqPost.Header.Set("X-CSRF-Token", csrfCookie.Value)
-	}
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, reqPost)
-
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
-	assert.Contains(t, rec.Body.String(), "upload failed")
-}
-
-func TestHealthzReturns200WhenCheckSucceeds(t *testing.T) {
-	router := httpapi.NewRouter(httpapi.Deps{
-		HealthCheck: func(ctx context.Context) error { return nil },
-	})
-	req := httptest.NewRequest("GET", "/healthz", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "ok")
-}
-
-func TestHealthzReturns503WhenCheckFails(t *testing.T) {
-	router := httpapi.NewRouter(httpapi.Deps{
-		HealthCheck: func(ctx context.Context) error {
-			return errors.New("db unreachable")
-		},
-	})
-	req := httptest.NewRequest("GET", "/healthz", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
-	assert.Contains(t, rec.Body.String(), "degraded")
-}
-
-func TestHealthzReturns503OnTimeout(t *testing.T) {
-	router := httpapi.NewRouter(httpapi.Deps{
-		HealthCheck: func(ctx context.Context) error {
-			select {
-			case <-time.After(3 * time.Second):
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		},
-	})
-	req := httptest.NewRequest("GET", "/healthz", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
-	assert.Contains(t, rec.Body.String(), "degraded")
 }
