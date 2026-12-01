@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ilhmpbta/CypherSecurity/internal/files"
 	"github.com/ilhmpbta/CypherSecurity/internal/keys"
+	"github.com/ilhmpbta/CypherSecurity/internal/messages"
 	"github.com/ilhmpbta/CypherSecurity/internal/pdfsign"
 	"github.com/ilhmpbta/CypherSecurity/internal/repository"
 	"github.com/ilhmpbta/CypherSecurity/internal/sharing"
@@ -42,6 +43,9 @@ type AuditService interface {
 
 type SharingService interface {
 	Request(ctx context.Context, requesterID, fileID uuid.UUID, note string) (sharing.ShareRequest, bool, error)
+	Invite(ctx context.Context, ownerID, fileID, requesterID uuid.UUID, note string) (sharing.ShareRequest, error)
+	Accept(ctx context.Context, shareID, requesterID uuid.UUID) (sharing.ShareRequest, error)
+	Generate(ctx context.Context, shareID uuid.UUID, ownerSess keys.Session) ([]byte, string, error)
 	Approve(ctx context.Context, shareID uuid.UUID, ownerSess keys.Session) (sharing.ShareRequest, error)
 	Reject(ctx context.Context, shareID uuid.UUID, ownerID uuid.UUID) (sharing.ShareRequest, error)
 	Revoke(ctx context.Context, shareID uuid.UUID, ownerID uuid.UUID) (sharing.ShareRequest, error)
@@ -49,4 +53,12 @@ type SharingService interface {
 	Import(ctx context.Context, requesterID uuid.UUID, blob []byte) (sharing.ShareRequest, error)
 	ListInbox(ctx context.Context, ownerID uuid.UUID, status string) ([]sharing.ShareRequest, error)
 	ListOutgoing(ctx context.Context, requesterID uuid.UUID, status string) ([]sharing.ShareRequest, error)
+}
+
+type MessageService interface {
+	Send(ctx context.Context, senderID uuid.UUID, senderSess keys.Session, recipientID uuid.UUID, subject, body string) (messages.Message, error)
+	ListInbox(ctx context.Context, recipientID uuid.UUID, recipientSess keys.Session, limit int) ([]messages.Message, error)
+	ListSent(ctx context.Context, senderID uuid.UUID, senderSess keys.Session, limit int) ([]messages.Message, error)
+	MarkRead(ctx context.Context, id, recipientID uuid.UUID) error
+	SoftDelete(ctx context.Context, id, callerID uuid.UUID) error
 }

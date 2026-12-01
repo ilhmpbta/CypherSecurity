@@ -109,7 +109,7 @@ func setupSharesHandlerTest(t *testing.T) (*SharesHandler, *sharing.Service, *me
 	shareRepo := sharing.NewFakeShareRepo(fileRepo, userRepo, nil)
 
 	sharingSvc := sharing.NewService(shareRepo, fileRepo, km, keysFake, nil)
-	handler := NewSharesHandler(sharingSvc)
+	handler := NewSharesHandler(sharingSvc, userRepo)
 
 	return handler, sharingSvc, fileRepo, keysFake, km
 }

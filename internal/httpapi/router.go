@@ -21,6 +21,7 @@ type Deps struct {
 	RecordSvc    handlers.RecordService
 	AuditSvc     handlers.AuditService
 	SharingSvc   handlers.SharingService
+	MessageSvc   handlers.MessageService
 	KeysSvc      keys.Service
 	UserRepo     repository.UserRepo
 	SessionStore middleware.SessionStore
@@ -51,8 +52,9 @@ func NewRouter(deps Deps) http.Handler {
 	auditHandler := handlers.NewAuditHandler(deps.AuditSvc)
 	var sharesHandler *handlers.SharesHandler
 	if deps.SharingSvc != nil {
-		sharesHandler = handlers.NewSharesHandler(deps.SharingSvc)
+		sharesHandler = handlers.NewSharesHandler(deps.SharingSvc, deps.UserRepo)
 	}
+	messagesHandler := handlers.NewMessagesHandler(deps.MessageSvc, deps.SharingSvc, deps.UserRepo)
 
 	mux := http.NewServeMux()
 
@@ -101,14 +103,24 @@ func NewRouter(deps Deps) http.Handler {
 	apiMux.Handle("POST /api/files/{id}/sign", apply(http.HandlerFunc(filesHandler.Sign), sessionMW))
 	apiMux.Handle("GET /api/files/{id}/verify", apply(http.HandlerFunc(filesHandler.Verify), sessionMW))
 
+	// Message routes
+	apiMux.Handle("POST /api/messages", apply(http.HandlerFunc(messagesHandler.Send), jsonBodyMW, sessionMW))
+	apiMux.Handle("GET /api/messages/inbox", apply(http.HandlerFunc(messagesHandler.ListInbox), sessionMW))
+	apiMux.Handle("GET /api/messages/sent", apply(http.HandlerFunc(messagesHandler.ListSent), sessionMW))
+	apiMux.Handle("PATCH /api/messages/{id}/read", apply(http.HandlerFunc(messagesHandler.MarkRead), sessionMW))
+	apiMux.Handle("DELETE /api/messages/{id}", apply(http.HandlerFunc(messagesHandler.SoftDelete), sessionMW))
+
 	// Sharing routes
 	if sharesHandler != nil {
 		apiMux.Handle("POST /api/shares", apply(http.HandlerFunc(sharesHandler.CreateRequest), jsonBodyMW, sessionMW))
+		apiMux.Handle("POST /api/shares/invite", apply(http.HandlerFunc(sharesHandler.Invite), jsonBodyMW, sessionMW))
 		apiMux.Handle("GET /api/shares/inbox", apply(http.HandlerFunc(sharesHandler.ListInbox), sessionMW))
 		apiMux.Handle("GET /api/shares/outgoing", apply(http.HandlerFunc(sharesHandler.ListOutgoing), sessionMW))
+		apiMux.Handle("POST /api/shares/{id}/accept", apply(http.HandlerFunc(sharesHandler.Accept), sessionMW))
 		apiMux.Handle("POST /api/shares/{id}/approve", apply(http.HandlerFunc(sharesHandler.Approve), sessionMW))
 		apiMux.Handle("POST /api/shares/{id}/reject", apply(http.HandlerFunc(sharesHandler.Reject), sessionMW))
 		apiMux.Handle("POST /api/shares/{id}/revoke", apply(http.HandlerFunc(sharesHandler.Revoke), sessionMW))
+		apiMux.Handle("POST /api/shares/{id}/generate", apply(http.HandlerFunc(sharesHandler.Generate), sessionMW))
 		apiMux.Handle("GET /api/shares/{id}/export", apply(http.HandlerFunc(sharesHandler.Export), sessionMW))
 		apiMux.Handle("POST /api/shares/import", apply(http.HandlerFunc(sharesHandler.Import), sessionMW))
 	}
