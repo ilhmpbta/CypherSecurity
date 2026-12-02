@@ -39,7 +39,7 @@ type ShareRequest struct {
 	FileID              uuid.UUID     `json:"file_id"`
 	FileName            string        `json:"file_name"`
 	Owner               ShareIdentity `json:"owner"`
-	Requester           ShareIdentity `json:"requester"`
+	Requester           ShareIdentity `json:"recipient"`
 	Status              ShareStatus   `json:"status"`
 	Note                *string       `json:"note"`
 	RequestedAt         time.Time     `json:"requested_at"`

@@ -545,8 +545,8 @@ func (s *Service) GetActiveShare(ctx context.Context, requesterID, fileID uuid.U
 	}, nil
 }
 
-func (s *Service) ListInbox(ctx context.Context, ownerID uuid.UUID, status string) ([]ShareRequest, error) {
-	records, err := s.repo.ListInbox(ctx, ownerID, status)
+func (s *Service) ListInbox(ctx context.Context, requesterID uuid.UUID, status string) ([]ShareRequest, error) {
+	records, err := s.repo.ListInbox(ctx, requesterID, status)
 	if err != nil {
 		return nil, err
 	}
@@ -558,8 +558,8 @@ func (s *Service) ListInbox(ctx context.Context, ownerID uuid.UUID, status strin
 	return out, nil
 }
 
-func (s *Service) ListOutgoing(ctx context.Context, requesterID uuid.UUID, status string) ([]ShareRequest, error) {
-	records, err := s.repo.ListOutgoing(ctx, requesterID, status)
+func (s *Service) ListOutgoing(ctx context.Context, ownerID uuid.UUID, status string) ([]ShareRequest, error) {
+	records, err := s.repo.ListOutgoing(ctx, ownerID, status)
 	if err != nil {
 		return nil, err
 	}

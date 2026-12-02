@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -74,7 +75,7 @@ func (h *MessagesHandler) Send(w http.ResponseWriter, r *http.Request) {
 	// Create share invitations for attached files.
 	for _, fileID := range payload.AttachFileIDs {
 		if _, inviteErr := h.sharingSvc.Invite(r.Context(), user.ID, fileID, recipient.ID, ""); inviteErr != nil {
-			// Best effort: message was sent even if invite creation fails.
+			slog.Error("share invitation failed", "file_id", fileID, "recipient_id", recipient.ID, "err", inviteErr)
 		}
 	}
 

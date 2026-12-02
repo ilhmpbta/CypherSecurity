@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get as getFile, downloadFile } from '@/api/files'
 import { sign as signPdf, verify as verifyPdf } from '@/api/pdf'
+import { listOutgoing as listOutgoingShares } from '@/api/shares'
 import { isReauth } from '@/api/client'
 import { useToast } from '@/stores/toast'
 import { useAuthStore } from '@/stores/auth'
@@ -24,6 +25,8 @@ const ownerUsername = ref('')
 const verifyResult = ref<VerifyResponse | null>(null)
 const signing = ref(false)
 const verifying = ref(false)
+const shareHistory = ref<any[]>([])
+const loadingShareHistory = ref(false)
 const reauthModalRef = ref<InstanceType<typeof ReauthModal> | null>(null)
 const authStore = useAuthStore()
 
@@ -94,6 +97,19 @@ async function handleVerify() {
   }
 }
 
+async function fetchShareHistory() {
+  if (!file.value) return
+  loadingShareHistory.value = true
+  try {
+    const all = await listOutgoingShares()
+    shareHistory.value = all.filter((s: any) => s.file_id === file.value!.id)
+  } catch {
+    shareHistory.value = []
+  } finally {
+    loadingShareHistory.value = false
+  }
+}
+
 async function attemptSign() {
   signing.value = true
   try {
@@ -132,6 +148,9 @@ onMounted(async () => {
   await fetchFile()
   if (file.value && isPdf()) {
     await handleVerify()
+  }
+  if (!isShared) {
+    await fetchShareHistory()
   }
 })
 </script>
@@ -191,6 +210,14 @@ onMounted(async () => {
             Verify
           </button>
         </template>
+        <button
+          v-if="!isShared"
+          class="btn btn-outline"
+          @click="router.push('/compose?attach=' + file.id)"
+          title="Share"
+        >
+          Share
+        </button>
       </div>
 
       <div class="detail-section" v-if="isPdf()">
@@ -203,9 +230,22 @@ onMounted(async () => {
         />
       </div>
 
-      <div class="detail-section">
+      <div class="detail-section" v-if="!isShared">
         <h2>Share History</h2>
-        <p>Share history — coming in next commit</p>
+        <div v-if="loadingShareHistory" class="loading-state"><p>Loading…</p></div>
+        <div v-else-if="shareHistory.length === 0" class="empty-state"><p>No shares yet.</p></div>
+        <div v-else class="share-list">
+          <div v-for="s in shareHistory" :key="s.id" class="share-item">
+            <div class="share-info">
+              <div class="share-file">{{ s.file_name }}</div>
+              <div class="share-meta">
+                <span>To: {{ s.recipient?.username || 'Unknown' }}</span>
+                <span>·</span>
+                <span>{{ s.status }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

@@ -138,10 +138,10 @@ func (r *ShareRepo) ListInbox(ctx context.Context, ownerID uuid.UUID, status str
 		err  error
 	)
 	if status != "" {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(ownerID), status)
 	} else {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(ownerID))
 	}
 	if err != nil {
@@ -166,10 +166,10 @@ func (r *ShareRepo) ListOutgoing(ctx context.Context, requesterID uuid.UUID, sta
 		err  error
 	)
 	if status != "" {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(requesterID), status)
 	} else {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(requesterID))
 	}
 	if err != nil {

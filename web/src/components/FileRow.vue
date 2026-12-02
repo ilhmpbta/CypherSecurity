@@ -2,7 +2,6 @@
 import type { ListedFile, SharedFile } from '@/types/api'
 import { useRouter } from 'vue-router'
 import { useDriveStore } from '@/stores/drive'
-import { useToast } from '@/stores/toast'
 import { downloadFile } from '@/api/files'
 
 const props = defineProps<{
@@ -12,7 +11,6 @@ const props = defineProps<{
 
 const router = useRouter()
 const driveStore = useDriveStore()
-const toast = useToast()
 
 const isPdf = props.file.content_type === 'application/pdf'
 const isImage = props.file.content_type.startsWith('image/')
@@ -53,7 +51,7 @@ async function handleDownload() {
 }
 
 function handleShare() {
-  toast.show('Sharing — coming in next commit')
+  router.push(`/compose?attach=${props.file.id}`)
 }
 </script>
 
