@@ -46,6 +46,7 @@ type ListedFile struct {
 // Service orchestrates upload, download, and authorization.
 type Service struct {
 	repo        repository.FileRepo
+	userRepo    repository.UserRepo
 	fs          *storage.FS
 	km          *production.KeyManager
 	keysSvc     keys.Service
@@ -65,6 +66,12 @@ func WithKeysService(keysSvc keys.Service) ServiceOption {
 func WithSharingService(sharingSvc SharingService) ServiceOption {
 	return func(s *Service) {
 		s.sharingSvc = sharingSvc
+	}
+}
+
+func WithUserRepo(userRepo repository.UserRepo) ServiceOption {
+	return func(s *Service) {
+		s.userRepo = userRepo
 	}
 }
 
@@ -363,17 +370,9 @@ func (s *Service) ListSharedWithMe(ctx context.Context, userID uuid.UUID) ([]Sha
 		return []SharedFile{}, nil
 	}
 
-	return s.getSharedFileDetails(ctx, userID, rawFiles)
-}
-
-func (s *Service) getSharedFileDetails(ctx context.Context, userID uuid.UUID, files []repository.File) ([]SharedFile, error) {
-	if len(files) == 0 {
-		return []SharedFile{}, nil
-	}
-
 	if s.sharingSvc == nil {
-		out := make([]SharedFile, len(files))
-		for i, f := range files {
+		out := make([]SharedFile, len(rawFiles))
+		for i, f := range rawFiles {
 			out[i] = SharedFile{
 				ID:            f.ID,
 				OriginalName:  f.OriginalName,
@@ -390,8 +389,8 @@ func (s *Service) getSharedFileDetails(ctx context.Context, userID uuid.UUID, fi
 		GetRequesterShares(ctx context.Context, requesterID uuid.UUID) ([]sharing.ShareRequest, error)
 	})
 	if !ok {
-		out := make([]SharedFile, len(files))
-		for i, f := range files {
+		out := make([]SharedFile, len(rawFiles))
+		for i, f := range rawFiles {
 			out[i] = SharedFile{
 				ID:            f.ID,
 				OriginalName:  f.OriginalName,
@@ -416,8 +415,8 @@ func (s *Service) getSharedFileDetails(ctx context.Context, userID uuid.UUID, fi
 		}
 	}
 
-	out := make([]SharedFile, 0, len(files))
-	for _, f := range files {
+	out := make([]SharedFile, 0, len(rawFiles))
+	for _, f := range rawFiles {
 		if sr, ok := shareMap[f.ID]; ok {
 			out = append(out, SharedFile{
 				ID:            f.ID,
@@ -433,6 +432,51 @@ func (s *Service) getSharedFileDetails(ctx context.Context, userID uuid.UUID, fi
 	}
 
 	return out, nil
+}
+
+func (s *Service) Get(ctx context.Context, id, userID uuid.UUID) (ListedFile, error) {
+	file, err := s.repo.GetByIDForOwner(ctx, id, userID)
+	if err == nil {
+		pendingCount := 0
+		if s.sharingSvc != nil {
+			counts, err := s.sharingSvc.GetPendingCountsByOwner(ctx, userID)
+			if err == nil {
+				pendingCount = counts[file.ID]
+			}
+		}
+		return ListedFile{
+			ID:                   file.ID,
+			OriginalName:         file.OriginalName,
+			ContentType:          file.ContentType,
+			PlaintextSize:        file.PlaintextSize,
+			CreatedAt:            file.CreatedAt,
+			PendingRequestsCount: pendingCount,
+		}, nil
+	}
+
+	file, err = s.repo.GetByID(ctx, id)
+	if err != nil {
+		return ListedFile{}, err
+	}
+
+	sharedFiles, err := s.ListSharedWithMe(ctx, userID)
+	if err != nil {
+		return ListedFile{}, err
+	}
+	for _, sf := range sharedFiles {
+		if sf.ID == id {
+			return ListedFile{
+				ID:                   sf.ID,
+				OriginalName:         sf.OriginalName,
+				ContentType:          sf.ContentType,
+				PlaintextSize:        sf.PlaintextSize,
+				CreatedAt:            sf.CreatedAt,
+				PendingRequestsCount: 0,
+			}, nil
+		}
+	}
+
+	return ListedFile{}, repository.ErrNotFound
 }
 
 func (s *Service) Delete(ctx context.Context, id, ownerID uuid.UUID) error {
@@ -602,6 +646,19 @@ func (s *Service) Verify(ctx context.Context, id, userID uuid.UUID) ([]pdfsign.S
 	results, err := pdfsign.VerifyPDF(ctx, pdfBytes, s.keysSvc, file.OwnerID)
 	if err != nil {
 		return nil, file, err
+	}
+
+	for i := range results {
+		if results[i].SignerID != "" && results[i].SignerID != "unknown" {
+			if uid, err := uuid.Parse(results[i].SignerID); err == nil {
+				if user, err := s.userRepo.GetByID(ctx, uid); err == nil {
+					results[i].SignerUsername = user.Username
+				}
+				if kp, kpErr := s.keysSvc.Get(ctx, uid); kpErr == nil {
+					results[i].SignerFingerprint = kp.Fingerprint
+				}
+			}
+		}
 	}
 
 	valid := false

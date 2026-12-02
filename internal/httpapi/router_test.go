@@ -22,6 +22,7 @@ type fakeFileService struct {
 	uploadFn     func(ctx context.Context, ownerID uuid.UUID, reader io.Reader, contentType, originalName string) (repository.File, error)
 	listFn       func(ctx context.Context, ownerID uuid.UUID) ([]files.ListedFile, error)
 	listSharedFn func(ctx context.Context, userID uuid.UUID) ([]files.SharedFile, error)
+	getFn        func(ctx context.Context, id, userID uuid.UUID) (files.ListedFile, error)
 	downloadFn   func(ctx context.Context, id, ownerID uuid.UUID) (io.ReadCloser, repository.File, error)
 	openSharedFn func(ctx context.Context, id uuid.UUID, keysSess keys.Session) (io.ReadCloser, repository.File, error)
 	deleteFn     func(ctx context.Context, id, ownerID uuid.UUID) error
@@ -44,6 +45,12 @@ func (f *fakeFileService) ListSharedWithMe(ctx context.Context, userID uuid.UUID
 		return f.listSharedFn(ctx, userID)
 	}
 	return nil, nil
+}
+func (f *fakeFileService) Get(ctx context.Context, id, userID uuid.UUID) (files.ListedFile, error) {
+	if f.getFn != nil {
+		return f.getFn(ctx, id, userID)
+	}
+	return files.ListedFile{}, nil
 }
 func (f *fakeFileService) Download(ctx context.Context, id, ownerID uuid.UUID) (io.ReadCloser, repository.File, error) {
 	if f.downloadFn != nil {

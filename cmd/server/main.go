@@ -80,10 +80,10 @@ func run() error {
 	// Services
 	auditLogger := audit.NewLogger(auditRepo)
 	sessionStore := auth.NewSessionStore(sessionRepo)
-	authSvc := auth.NewService(userRepo, sessionStore, auditLogger)
+	authSvc := auth.NewService(userRepo, sessionStore, auditLogger, auth.WithKeypairRepo(keypairRepo))
 	keysSvc := keys.NewDBService(keypairRepo, userRepo)
 	sharingSvc := sharing.NewService(shareRepo, fileRepo, km, keysSvc, auditLogger)
-	fileSvc := files.NewService(fileRepo, fs, km, auditLogger, files.WithKeysService(keysSvc), files.WithSharingService(sharingSvc))
+	fileSvc := files.NewService(fileRepo, fs, km, auditLogger, files.WithKeysService(keysSvc), files.WithSharingService(sharingSvc), files.WithUserRepo(userRepo))
 	recordSvc := records.NewService(recordRepo)
 	messageSvc := messages.NewService(msgRepo, keysSvc, userRepo, messages.WithAuditLogger(auditLogger))
 

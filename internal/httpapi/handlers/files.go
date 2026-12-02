@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -120,6 +121,40 @@ func (h *FilesHandler) ListSharedWithMe(w http.ResponseWriter, r *http.Request) 
 
 	respondJSON(w, http.StatusOK, map[string]any{
 		"files": filesList,
+	})
+}
+
+func (h *FilesHandler) Get(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFromContext(r.Context())
+	if !ok || user == nil {
+		respondError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	idStr := r.PathValue("id")
+	fileID, err := uuid.Parse(idStr)
+	if err != nil {
+		respondError(w, http.StatusNotFound, "not_found")
+		return
+	}
+
+	lf, err := h.fileSvc.Get(r.Context(), fileID, user.ID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			respondError(w, http.StatusNotFound, "not_found")
+		} else {
+			respondError(w, http.StatusInternalServerError, "get failed")
+		}
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]any{
+		"id":                     lf.ID,
+		"original_name":          lf.OriginalName,
+		"content_type":           lf.ContentType,
+		"plaintext_size":         lf.PlaintextSize,
+		"created_at":             lf.CreatedAt,
+		"pending_requests_count": lf.PendingRequestsCount,
 	})
 }
 
@@ -253,6 +288,7 @@ func (h *FilesHandler) Sign(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "invalid_content_type")
 		return
 	case err != nil:
+		slog.Error("sign failed", "err", err, "file_id", fileID, "user_id", user.ID)
 		respondError(w, http.StatusInternalServerError, "internal_error")
 		return
 	}
@@ -308,32 +344,56 @@ func (h *FilesHandler) Verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	projected := make([]map[string]any, len(results))
-	for i, res := range results {
-		var certSub any
-		var certExp any
-		if res.Certificate != nil {
-			certSub = res.Certificate.Subject.String()
-			certExp = res.Certificate.NotAfter
+	signed := len(results) > 0
+	valid := false
+	var reason any = nil
+	if signed {
+		valid = results[0].Valid
+		if results[0].Reason != "" {
+			reason = results[0].Reason
 		}
-		projected[i] = map[string]any{
-			"valid":                  res.Valid,
-			"signer_id":              res.SignerID,
-			"signed_at":              res.SignedAt,
-			"reason":                 res.Reason,
-			"certificate_subject":    certSub,
-			"certificate_expires_at": certExp,
-		}
+	} else {
+		reason = "no_signature"
 	}
 
-	valid := false
-	if len(results) > 0 {
-		valid = results[0].Valid
+	signatures := make([]map[string]any, len(results))
+	for i, res := range results {
+		var sigReason any = res.Reason
+		if sigReason == "" {
+			sigReason = nil
+		}
+
+		signer := map[string]any{
+			"user_id":     res.SignerID,
+			"username":    res.SignerUsername,
+			"fingerprint": res.SignerFingerprint,
+		}
+
+		var cert map[string]any
+		if res.Certificate != nil {
+			cert = map[string]any{
+				"subject":    res.Certificate.Subject.String(),
+				"issuer":     res.Certificate.Issuer.String(),
+				"serial":     res.Certificate.SerialNumber.String(),
+				"not_before": res.Certificate.NotBefore,
+				"not_after":  res.Certificate.NotAfter,
+			}
+		}
+
+		signatures[i] = map[string]any{
+			"valid":       res.Valid,
+			"signer":      signer,
+			"signed_at":   res.SignedAt,
+			"reason":      sigReason,
+			"certificate": cert,
+		}
 	}
 
 	respondJSON(w, http.StatusOK, map[string]any{
-		"file_id": file.ID,
-		"valid":   valid,
-		"results": projected,
+		"file_id":    file.ID,
+		"signed":     signed,
+		"valid":      valid,
+		"reason":     reason,
+		"signatures": signatures,
 	})
 }

@@ -2,8 +2,13 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get as getFile, downloadFile } from '@/api/files'
+import { sign as signPdf, verify as verifyPdf } from '@/api/pdf'
+import { isReauth } from '@/api/client'
 import { useToast } from '@/stores/toast'
-import type { ListedFile, SharedFile } from '@/types/api'
+import { useAuthStore } from '@/stores/auth'
+import VerifyPanel from '@/components/VerifyPanel.vue'
+import ReauthModal from '@/components/ReauthModal.vue'
+import type { ListedFile, SharedFile, VerifyResponse } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,6 +20,12 @@ const error = ref<string | null>(null)
 
 const isShared = ref(false)
 const ownerUsername = ref('')
+
+const verifyResult = ref<VerifyResponse | null>(null)
+const signing = ref(false)
+const verifying = ref(false)
+const reauthModalRef = ref<InstanceType<typeof ReauthModal> | null>(null)
+const authStore = useAuthStore()
 
 function isSharedFile(f: ListedFile | SharedFile): f is SharedFile {
   return (f as SharedFile).owner_id !== undefined;
@@ -71,13 +82,64 @@ function goBack() {
   router.push(isShared.value ? '/drive/shared' : '/drive')
 }
 
-onMounted(() => {
-  fetchFile()
+async function handleVerify() {
+  if (!file.value) return
+  verifying.value = true
+  try {
+    verifyResult.value = await verifyPdf(file.value.id)
+  } catch (err: any) {
+    toast.show(err?.error ?? 'Verify failed')
+  } finally {
+    verifying.value = false
+  }
+}
+
+async function attemptSign() {
+  signing.value = true
+  try {
+    await signPdf(file.value!.id)
+    toast.show('Signed successfully')
+    await handleVerify()
+  } catch (err: any) {
+    if (isReauth(err)) {
+      const password = await reauthModalRef.value?.open()
+      if (password) {
+        await authStore.login(authStore.user?.username ?? '', password)
+        await signPdf(file.value!.id)
+        toast.show('Signed successfully')
+        await handleVerify()
+      } else {
+        throw new Error('Reauth cancelled')
+      }
+    } else {
+      throw err
+    }
+  } finally {
+    signing.value = false
+  }
+}
+
+async function handleSign() {
+  if (!file.value) return
+  try {
+    await attemptSign()
+  } catch (err: any) {
+    toast.show(err?.error ?? 'Sign failed')
+  }
+}
+
+onMounted(async () => {
+  await fetchFile()
+  if (file.value && isPdf()) {
+    await handleVerify()
+  }
 })
 </script>
 
 <template>
   <div class="file-detail-view">
+    <ReauthModal ref="reauthModalRef" />
+
     <div class="detail-header">
       <button class="btn btn-outline" @click="goBack">← Back</button>
       <h1 v-if="file">{{ file.original_name }}</h1>
@@ -114,24 +176,31 @@ onMounted(() => {
         <template v-if="isPdf()">
           <button
             class="btn btn-outline"
-            disabled
-            title="Sign PDF — owner only, coming in next commit"
+            @click="handleSign"
+            :disabled="signing || isShared"
+            :title="isShared ? 'Sign PDF — owner only' : 'Sign PDF'"
           >
             Sign
           </button>
           <button
             class="btn btn-outline"
-            disabled
-            title="Verify PDF — coming in next commit"
+            @click="handleVerify"
+            :disabled="verifying"
+            title="Verify PDF"
           >
             Verify
           </button>
         </template>
       </div>
 
-      <div class="detail-section">
+      <div class="detail-section" v-if="isPdf()">
         <h2>Signatures</h2>
-        <p>Signatures — coming in next commit</p>
+        <VerifyPanel
+          v-if="verifyResult"
+          :result="verifyResult"
+          :is-owner="!isShared"
+          @sign="handleSign"
+        />
       </div>
 
       <div class="detail-section">

@@ -251,44 +251,49 @@ func ParseCMSSignedData(cmsBytes []byte) (CMSInfo, error) {
 				siContent = restContent
 				info.RawSignedAttrsSet = elem.Content
 
-				attrRest := elem.Content
-				for len(attrRest) > 0 {
-					attrElem, nextAttr, err := pdfasn1.DecodeDER(attrRest)
-					if err != nil {
-						break
-					}
-					if attrElem.Tag == pdfasn1.TagSequence {
-						aOid, aValRest, err := pdfasn1.DecodeDER(attrElem.Content)
-						if err == nil && aOid.Tag == pdfasn1.TagOID {
-							if bytes.Contains(aOid.Full, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04}) {
-								vSet, _, err := pdfasn1.DecodeDER(aValRest)
-								if err == nil {
-									vOctet, _, err := pdfasn1.DecodeDER(vSet.Content)
-									if err == nil && vOctet.Tag == pdfasn1.TagOctetString {
-										info.MessageDigest = vOctet.Content
-									}
-								}
-							} else if bytes.Contains(aOid.Full, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x05}) {
-								vSet, _, err := pdfasn1.DecodeDER(aValRest)
-								if err == nil {
-									tElem, _, err := pdfasn1.DecodeDER(vSet.Content)
+				// elem.Content is the full SET encoding (tag 0x31 + length + elements)
+				// First decode the SET wrapper to get its content
+				setElem, _, err := pdfasn1.DecodeDER(elem.Content)
+				if err == nil && setElem.Tag == pdfasn1.TagSet {
+					attrRest := setElem.Content
+					for len(attrRest) > 0 {
+						attrElem, nextAttr, err := pdfasn1.DecodeDER(attrRest)
+						if err != nil {
+							break
+						}
+						if attrElem.Tag == pdfasn1.TagSequence {
+							aOid, aValRest, err := pdfasn1.DecodeDER(attrElem.Content)
+							if err == nil && aOid.Tag == pdfasn1.TagOID {
+								if bytes.Contains(aOid.Full, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04}) {
+									vSet, _, err := pdfasn1.DecodeDER(aValRest)
 									if err == nil {
-										if tElem.Tag == pdfasn1.TagUTCTime || tElem.Tag == pdfasn1.TagGeneralizedTime {
-											tStr := string(tElem.Content)
-											layout := "060102150405Z"
-											if len(tStr) > 13 {
-												layout = "20060102150405Z"
-											}
-											if parsedT, pErr := time.Parse(layout, tStr); pErr == nil {
-												info.SigningTime = parsedT.UTC()
+										vOctet, _, err := pdfasn1.DecodeDER(vSet.Content)
+										if err == nil && vOctet.Tag == pdfasn1.TagOctetString {
+											info.MessageDigest = vOctet.Content
+										}
+									}
+								} else if bytes.Contains(aOid.Full, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x05}) {
+									vSet, _, err := pdfasn1.DecodeDER(aValRest)
+									if err == nil {
+										tElem, _, err := pdfasn1.DecodeDER(vSet.Content)
+										if err == nil {
+											if tElem.Tag == pdfasn1.TagUTCTime || tElem.Tag == pdfasn1.TagGeneralizedTime {
+												tStr := string(tElem.Content)
+												layout := "060102150405Z"
+												if len(tStr) > 13 {
+													layout = "20060102150405Z"
+												}
+												if parsedT, pErr := time.Parse(layout, tStr); pErr == nil {
+													info.SigningTime = parsedT.UTC()
+												}
 											}
 										}
 									}
 								}
+								attrRest = nextAttr
 							}
 						}
 					}
-					attrRest = nextAttr
 				}
 			}
 		}

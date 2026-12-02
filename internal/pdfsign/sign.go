@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"time"
 
 	"github.com/ilhmpbta/CypherSecurity/internal/keys"
 )
@@ -21,7 +22,20 @@ func SignPDF(ctx context.Context, orig []byte, keysSvc keys.Service, sess keys.S
 	}
 
 	// 1. Perform incremental update to add signature dictionary, widget, acroform, catalog update, and xref
-	updatedPDF, err := IncrementalUpdate(orig)
+
+	signerName := ""
+	if kp.Certificate != nil {
+		signerName = kp.Certificate.Subject.CommonName
+		if signerName == "" {
+			signerName = kp.Certificate.Subject.String()
+		}
+	}
+	signDate := time.Now().Format("2006-01-02")
+
+	updatedPDF, err := IncrementalUpdate(orig, WidgetConfig{
+		SignerName: signerName,
+		SignDate:   signDate,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: incremental update failed: %v", ErrSignatureFailed, err)
 	}

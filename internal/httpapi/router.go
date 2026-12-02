@@ -97,6 +97,7 @@ func NewRouter(deps Deps) http.Handler {
 	// File routes
 	apiMux.Handle("POST /api/files", apply(http.HandlerFunc(filesHandler.Upload), uploadBodyMW, sessionMW))
 	apiMux.Handle("GET /api/files", apply(http.HandlerFunc(filesHandler.List), sessionMW))
+	apiMux.Handle("GET /api/files/{id}", apply(http.HandlerFunc(filesHandler.Get), sessionMW))
 	apiMux.Handle("GET /api/files/shared-with-me", apply(http.HandlerFunc(filesHandler.ListSharedWithMe), sessionMW))
 	apiMux.Handle("GET /api/files/{id}/download", apply(http.HandlerFunc(filesHandler.Download), sessionMW))
 	apiMux.Handle("DELETE /api/files/{id}", apply(http.HandlerFunc(filesHandler.Delete), sessionMW))
