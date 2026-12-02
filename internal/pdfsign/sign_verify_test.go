@@ -106,9 +106,7 @@ func TestVerify_UnsignedPDF(t *testing.T) {
 
 	results, err := pdfsign.VerifyPDF(ctx, orig, keysSvc, uuid.New())
 	require.NoError(t, err)
-	require.Len(t, results, 1)
-	require.False(t, results[0].Valid)
-	require.Equal(t, "no_signature", results[0].Reason)
+	require.Empty(t, results)
 }
 
 func TestVerify_TamperedContent(t *testing.T) {
@@ -154,4 +152,89 @@ func TestVerify_UnknownSigner(t *testing.T) {
 	require.Len(t, results, 1)
 	require.False(t, results[0].Valid)
 	require.Equal(t, "unknown_signer", results[0].Reason)
+}
+
+func TestCMS_SigningTimeRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	keysSvc := keys.NewFake()
+	userID := uuid.New()
+	wrapKey := []byte("32-byte-secret-wrap-key-for-test!!")
+	sess := keys.Session{UserID: userID, WrapKey: wrapKey}
+
+	// Get keypair to access certificate DER
+	kp, err := keysSvc.EnsureForUser(ctx, sess)
+	require.NoError(t, err)
+	t.Logf("Keypair: CertificateDER len=%d, Certificate=%v", len(kp.CertificateDER), kp.Certificate)
+	require.NotNil(t, kp.Certificate)
+	require.NotEmpty(t, kp.CertificateDER, "CertificateDER should not be empty")
+
+	// Build CMS
+	digest := []byte("test-digest-32-bytes-long!!!!!!!!!")
+	cmsBytes, err := pdfsign.BuildCMSSignedData(digest, kp.CertificateDER, func(d []byte) ([]byte, error) {
+		return keysSvc.Sign(ctx, sess, d)
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, cmsBytes)
+	t.Logf("CMS bytes len=%d", len(cmsBytes))
+
+	// Parse CMS
+	cmsInfo, err := pdfsign.ParseCMSSignedData(cmsBytes)
+	require.NoError(t, err)
+	t.Logf("CMSInfo: MessageDigest len=%d, Signature len=%d, SigningTime=%v, Certificates=%d", 
+		len(cmsInfo.MessageDigest), len(cmsInfo.Signature), cmsInfo.SigningTime, len(cmsInfo.Certificates))
+	require.NotEmpty(t, cmsInfo.MessageDigest, "MessageDigest should not be empty")
+	require.NotEmpty(t, cmsInfo.Signature, "Signature should not be empty")
+	require.False(t, cmsInfo.SigningTime.IsZero(), "SigningTime should not be zero")
+	t.Logf("SigningTime: %v", cmsInfo.SigningTime)
+}
+
+func TestSignTwice_VerifyResponseFields(t *testing.T) {
+	ctx := context.Background()
+	keysSvc := keys.NewFake()
+	userID := uuid.New()
+	wrapKey := []byte("32-byte-secret-wrap-key-for-test!!")
+	sess := keys.Session{UserID: userID, WrapKey: wrapKey}
+
+	orig := generateValidTestPDF()
+
+	// First sign
+	signed1, err := pdfsign.SignPDF(ctx, orig, keysSvc, sess)
+	require.NoError(t, err)
+	require.NotEmpty(t, signed1)
+
+	// Second sign (re-signing)
+	signed2, err := pdfsign.SignPDF(ctx, signed1, keysSvc, sess)
+	require.NoError(t, err)
+	require.NotEmpty(t, signed2)
+
+	// Verify both signatures
+	results, err := pdfsign.VerifyPDF(ctx, signed2, keysSvc, userID)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+
+	// Verify first signature
+	require.True(t, results[0].Valid, "first signature should be valid")
+	require.Empty(t, results[0].Reason)
+	require.NotNil(t, results[0].Certificate, "first signature should have certificate")
+	require.Equal(t, userID.String(), results[0].SignerID, "signer_id should be UUID")
+	require.Len(t, results[0].SignerFingerprint, 64, "fingerprint should be 64-char hex")
+	require.True(t, !results[0].SignedAt.IsZero(), "signed_at should not be zero time")
+
+	// Verify second signature
+	require.True(t, results[1].Valid, "second signature should be valid")
+	require.Empty(t, results[1].Reason)
+	require.NotNil(t, results[1].Certificate, "second signature should have certificate")
+	require.Equal(t, userID.String(), results[1].SignerID, "signer_id should be UUID")
+	require.Len(t, results[1].SignerFingerprint, 64, "fingerprint should be 64-char hex")
+	require.True(t, !results[1].SignedAt.IsZero(), "signed_at should not be zero time")
+
+	// Verify certificate fields are populated
+	for i, r := range results {
+		require.NotNil(t, r.Certificate, "signature %d should have certificate", i)
+		require.NotEmpty(t, r.Certificate.Subject.String(), "signature %d certificate subject should not be empty", i)
+		require.NotEmpty(t, r.Certificate.Issuer.String(), "signature %d certificate issuer should not be empty", i)
+		require.NotEmpty(t, r.Certificate.SerialNumber.String(), "signature %d certificate serial should not be empty", i)
+		require.False(t, r.Certificate.NotBefore.IsZero(), "signature %d certificate not_before should not be zero", i)
+		require.False(t, r.Certificate.NotAfter.IsZero(), "signature %d certificate not_after should not be zero", i)
+	}
 }

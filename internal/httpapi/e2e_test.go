@@ -369,12 +369,12 @@ func TestShareFlow(t *testing.T) {
 	h.ensureKeypair(t, aliceID)
 	h.ensureKeypair(t, bobID)
 
-	// --- Alice uploads a file ---
+	//  Alice uploads a file 
 	h.login(t, aliceCli, "alice", "password-alice")
 	originalBytes := makeTestPDF()
 	fileID := h.uploadFile(t, aliceCli, "confidential.pdf", originalBytes)
 
-	// --- Bob requests access ---
+	//  Bob requests access 
 	h.login(t, bobCli, "bob", "password-bob")
 	reqBody, _ := json.Marshal(map[string]string{"file_id": fileID, "note": "Please grant access"})
 	resp := h.doReq(t, bobCli, http.MethodPost, "/api/shares", bytes.NewReader(reqBody), "application/json")
@@ -386,13 +386,13 @@ func TestShareFlow(t *testing.T) {
 	shareID := shareRes["id"].(string)
 	require.Equal(t, "pending", shareRes["status"])
 
-	// --- Alice approves ---
+	//  Alice approves 
 	h.login(t, aliceCli, "alice", "password-alice")
 	resp = h.doReq(t, aliceCli, http.MethodPost, "/api/shares/"+shareID+"/approve", nil, "")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	// --- Alice exports ---
+	// Alice exports
 	resp = h.doReq(t, aliceCli, http.MethodGet, "/api/shares/"+shareID+"/export", nil, "")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/octet-stream", resp.Header.Get("Content-Type"))
@@ -402,7 +402,7 @@ func TestShareFlow(t *testing.T) {
 	require.NotEmpty(t, cskeyBlob)
 	assert.True(t, bytes.HasPrefix(cskeyBlob, []byte("CSKEY\x01")))
 
-	// --- Bob imports ---
+	// Bob imports
 	h.login(t, bobCli, "bob", "password-bob")
 	resp = h.doReq(t, bobCli, http.MethodPost, "/api/shares/import", bytes.NewReader(cskeyBlob), "application/octet-stream")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -412,7 +412,7 @@ func TestShareFlow(t *testing.T) {
 	_ = resp.Body.Close()
 	require.NotNil(t, importRes["imported_at"], "imported_at must be set")
 
-	// --- Bob downloads, bytes must match exactly ---
+	// Bob downloads, bytes must match exactly
 	resp = h.doReq(t, bobCli, http.MethodGet, "/api/files/"+fileID+"/download", nil, "")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	downloaded, err := io.ReadAll(resp.Body)
@@ -420,7 +420,7 @@ func TestShareFlow(t *testing.T) {
 	_ = resp.Body.Close()
 	assert.Equal(t, originalBytes, downloaded, "downloaded bytes must equal original plaintext")
 
-	// --- Audit assertions ---
+	// Audit assertions
 	events := h.queryAuditEvents(t)
 
 	requiredActions := []string{
@@ -435,7 +435,7 @@ func TestShareFlow(t *testing.T) {
 		require.NotNil(t, ev, "expected audit event %q", action)
 	}
 
-	// --- wrapped_key never in audit ---
+	// wrapped_key never in audit
 	// Extract wrapped DEK from the .cskey blob for the check.
 	decoded, err := sharing.DecodeBlob(cskeyBlob)
 	require.NoError(t, err)
@@ -524,31 +524,31 @@ func TestUnauthorizedAccess(t *testing.T) {
 	_ = resp.Body.Close()
 	shareID := shareRes["id"].(string)
 
-	// --- Carol (non-owner) tries to approve → 403 ---
+	// Carol (non-owner) tries to approve → 403
 	h.login(t, carolCli, "carol3", "password-carol3")
 	resp = h.doReq(t, carolCli, http.MethodPost, "/api/shares/"+shareID+"/approve", nil, "")
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	// --- Carol (non-owner) tries to export → 403 ---
+	// Carol (non-owner) tries to export → 403
 	resp = h.doReq(t, carolCli, http.MethodGet, "/api/shares/"+shareID+"/export", nil, "")
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	// --- Alice approves ---
+	// Alice approves
 	h.login(t, aliceCli, "alice3", "password-alice3")
 	resp = h.doReq(t, aliceCli, http.MethodPost, "/api/shares/"+shareID+"/approve", nil, "")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	// --- Alice exports ---
+	// Alice exports
 	resp = h.doReq(t, aliceCli, http.MethodGet, "/api/shares/"+shareID+"/export", nil, "")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	cskeyBlob, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 
-	// --- Bob tries to import without pending/approved request → 404 ---
+	// Bob tries to import without pending/approved request → 404
 	// (This tests import with a blob for a request that doesn't exist.)
 	fakeReq := sharing.ShareRequest{
 		ID:     uuid.New(),
@@ -570,7 +570,7 @@ func TestUnauthorizedAccess(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	// --- Bob tries to import tampered .cskey → 400 validation_failed ---
+	// Bob tries to import tampered .cskey → 400 validation_failed
 	tampered := make([]byte, len(cskeyBlob))
 	copy(tampered, cskeyBlob)
 	tampered[len(tampered)-1] ^= 0xFF
@@ -583,7 +583,7 @@ func TestUnauthorizedAccess(t *testing.T) {
 	_ = resp.Body.Close()
 	require.Equal(t, "validation_failed", errRes["error"])
 
-	// --- Alice revokes, then Bob tries to import → 409 invalid_transition ---
+	// Alice revokes, then Bob tries to import → 409 invalid_transition
 	h.login(t, aliceCli, "alice3", "password-alice3")
 	resp = h.doReq(t, aliceCli, http.MethodPost, "/api/shares/"+shareID+"/revoke", nil, "")
 	require.Equal(t, http.StatusOK, resp.StatusCode)

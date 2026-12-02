@@ -111,7 +111,7 @@ func TestFiles_OpenShared_Flow(t *testing.T) {
 
 func TestFiles_List_Extended(t *testing.T) {
 	ctx := context.Background()
-	fileSvc, sharingSvc, _, _, keysFake, _ := setupTestFilesAndSharing(t)
+	fileSvc, sharingSvc, _, fileRepo, keysFake, _ := setupTestFilesAndSharing(t)
 
 	aliceID := uuid.New()
 	bobID := uuid.New()
@@ -131,10 +131,10 @@ func TestFiles_List_Extended(t *testing.T) {
 	f2, err := fileSvc.Upload(ctx, bobID, bytes.NewReader([]byte("%PDF-1.4 file2")), "application/pdf", "file2.pdf")
 	require.NoError(t, err)
 
-	// Check Alice list view
+	// Check Alice list view - only her own files
 	aliceList, err := fileSvc.List(ctx, aliceID)
 	require.NoError(t, err)
-	assert.Len(t, aliceList, 2)
+	assert.Len(t, aliceList, 1) // only file1
 
 	findFile := func(list []ListedFile, id uuid.UUID) *ListedFile {
 		for _, f := range list {
@@ -147,34 +147,47 @@ func TestFiles_List_Extended(t *testing.T) {
 
 	aF1 := findFile(aliceList, f1.ID)
 	require.NotNil(t, aF1)
-	assert.Equal(t, "owner", aF1.Access)
 	assert.Equal(t, 0, aF1.PendingRequestsCount)
-	assert.Nil(t, aF1.MyPendingRequestID)
-	assert.Equal(t, "none", aF1.ShareState)
 
-	aF2 := findFile(aliceList, f2.ID)
-	require.NotNil(t, aF2)
-	assert.Equal(t, "shared", aF2.Access)
-	assert.Equal(t, 0, aF2.PendingRequestsCount)
-	assert.Nil(t, aF2.MyPendingRequestID)
-	assert.Equal(t, "none", aF2.ShareState)
+	// Bob's list - only his own files
+	bobList, err := fileSvc.List(ctx, bobID)
+	require.NoError(t, err)
+	assert.Len(t, bobList, 1) // only file2
+	bF2 := findFile(bobList, f2.ID)
+	require.NotNil(t, bF2)
+	assert.Equal(t, 0, bF2.PendingRequestsCount)
 
 	// Bob request access to file1
 	req, _, err := sharingSvc.Request(ctx, bobID, f1.ID, "Requesting file1")
 	require.NoError(t, err)
 
-	// Alice check list view again
+	// Alice check list view again - pending count should be 1
 	aliceList, err = fileSvc.List(ctx, aliceID)
 	require.NoError(t, err)
 	aF1 = findFile(aliceList, f1.ID)
 	assert.Equal(t, 1, aF1.PendingRequestsCount)
 
-	// Bob checks list view
-	bobList, err := fileSvc.List(ctx, bobID)
+	// Bob checks list view - still only his own files
+	bobList, err = fileSvc.List(ctx, bobID)
 	require.NoError(t, err)
-	bF1 := findFile(bobList, f1.ID)
-	assert.Equal(t, "shared", bF1.Access)
-	require.NotNil(t, bF1.MyPendingRequestID)
-	assert.Equal(t, req.ID, *bF1.MyPendingRequestID)
-	assert.Equal(t, "pending", bF1.ShareState)
+	assert.Len(t, bobList, 1)
+	bF2 = findFile(bobList, f2.ID)
+	require.NotNil(t, bF2)
+
+	// Approve and import the share
+	_, err = sharingSvc.Approve(ctx, req.ID, aliceSess)
+	require.NoError(t, err)
+	blob, _, err := sharingSvc.Export(ctx, req.ID, aliceSess)
+	require.NoError(t, err)
+	_, err = sharingSvc.Import(ctx, bobID, blob)
+	require.NoError(t, err)
+	fileRepo.AddImportedShared(bobID, f1.ID)
+
+	// Bob's ListSharedWithMe should now include file1
+	sharedWithMe, err := fileSvc.ListSharedWithMe(ctx, bobID)
+	require.NoError(t, err)
+	assert.Len(t, sharedWithMe, 1)
+	assert.Equal(t, f1.ID, sharedWithMe[0].ID)
+	assert.Equal(t, "file1.pdf", sharedWithMe[0].OriginalName)
+	assert.Equal(t, aliceID, sharedWithMe[0].OwnerID)
 }

@@ -9,20 +9,12 @@ import (
 	"io"
 )
 
-// KeyManager wraps DEKs under one or more KEKs (key encryption keys).
-// The map key is the KEK version; the value is a 32-byte AES-256 key.
-//
-// Wrap always uses the newest (highest-numbered) KEK so that rotation works
-// without caller changes: add a new KEK, restart, and new uploads use it
-// while old DEKs wrapped under older versions still Unwrap fine.
 type KeyManager struct {
 	keks map[int][]byte
 }
 
 var ErrUnknownKEKVersion = errors.New("production: unknown KEK version")
 
-// New validates every KEK is 32 bytes and copies the map so the caller
-// cannot mutate it after construction.
 func New(keks map[int][]byte) (*KeyManager, error) {
 	if len(keks) == 0 {
 		return nil, errors.New("production: KeyManager: no KEKs provided")
@@ -40,7 +32,6 @@ func New(keks map[int][]byte) (*KeyManager, error) {
 	return &KeyManager{keks: copied}, nil
 }
 
-// GenerateDEK returns 32 random bytes from crypto/rand.
 func (km *KeyManager) GenerateDEK() ([]byte, error) {
 	dek := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, dek); err != nil {
@@ -49,11 +40,6 @@ func (km *KeyManager) GenerateDEK() ([]byte, error) {
 	return dek, nil
 }
 
-// Wrap seals dek under the newest KEK with AES-256-GCM. The returned wrapped
-// blob is nonce (12 bytes) followed by the GCM ciphertext and tag.
-//
-// The raw dek is not retained by the KeyManager and is not stored in the
-// returned blob in plaintext.
 func (km *KeyManager) Wrap(dek []byte) (wrapped []byte, kekVersion int, err error) {
 	if km == nil || len(km.keks) == 0 {
 		return nil, 0, errors.New("production: Wrap: no KEKs available")
@@ -87,9 +73,6 @@ func (km *KeyManager) Wrap(dek []byte) (wrapped []byte, kekVersion int, err erro
 	return wrapped, maxVersion, nil
 }
 
-// Unwrap reverses Wrap. It returns ErrUnknownKEKVersion when the selected KEK
-// version is unavailable and a wrapped error when the blob is invalid or does
-// not authenticate.
 func (km *KeyManager) Unwrap(wrapped []byte, kekVersion int) ([]byte, error) {
 	if km == nil {
 		return nil, ErrUnknownKEKVersion

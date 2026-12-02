@@ -84,7 +84,7 @@ type FileRepo interface {
 	GetByIDForOwner(ctx context.Context, id, ownerID uuid.UUID) (File, error)
 	GetByID(ctx context.Context, id uuid.UUID) (File, error)
 	ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]File, error)
-	ListAll(ctx context.Context) ([]File, error)
+	ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]File, error)
 	DeleteByOwner(ctx context.Context, id, ownerID uuid.UUID) error
 	UpdateForOwner(ctx context.Context, f File) (File, error)
 }
@@ -116,6 +116,34 @@ type UserKeypairRepo interface {
 	GetByFingerprint(ctx context.Context, fingerprint string) (UserKeypair, error)
 }
 
+type Message struct {
+	ID                  uuid.UUID  `db:"id"`
+	SenderID            uuid.UUID  `db:"sender_id"`
+	RecipientID         uuid.UUID  `db:"recipient_id"`
+	SenderUsername      string     `db:"sender_username"`
+	RecipientUsername   string     `db:"recipient_username"`
+	Subject             string     `db:"subject"`
+	SenderCiphertext    []byte     `db:"sender_ciphertext"`
+	SenderWrappedKey    []byte     `db:"sender_wrapped_key"`
+	SenderNonce         []byte     `db:"sender_nonce"`
+	RecipientCiphertext []byte     `db:"recipient_ciphertext"`
+	RecipientWrappedKey []byte     `db:"recipient_wrapped_key"`
+	RecipientNonce      []byte     `db:"recipient_nonce"`
+	CreatedAt           time.Time  `db:"created_at"`
+	ReadAt              *time.Time `db:"read_at"`
+	DeletedBySender     bool       `db:"deleted_by_sender"`
+	DeletedByRecipient  bool       `db:"deleted_by_recipient"`
+}
+
+type MessageRepo interface {
+	Create(ctx context.Context, m Message) (Message, error)
+	ListInbox(ctx context.Context, recipientID uuid.UUID, limit int) ([]Message, error)
+	ListSent(ctx context.Context, senderID uuid.UUID, limit int) ([]Message, error)
+	MarkRead(ctx context.Context, id, recipientID uuid.UUID) error
+	SoftDeleteForSender(ctx context.Context, id, senderID uuid.UUID) error
+	SoftDeleteForRecipient(ctx context.Context, id, recipientID uuid.UUID) error
+}
+
 type ShareRecord struct {
 	ID                   uuid.UUID
 	FileID               uuid.UUID
@@ -134,6 +162,7 @@ type ShareRecord struct {
 	DeliveredAt          *time.Time
 	ImportedAt           *time.Time
 	RevokedAt            *time.Time
+	RecipientAcceptedAt  *time.Time
 }
 
 type ShareKey struct {

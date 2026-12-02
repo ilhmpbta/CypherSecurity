@@ -45,8 +45,6 @@ var detectedAllows = map[string]map[string]bool{
 	},
 }
 
-// ValidateContentType returns nil if contentType is allowed for this app and
-// matches the first 512 bytes of r (which must be peeked without consuming r).
 func ValidateContentType(declared string, first512 []byte) error {
 	declared = strings.ToLower(strings.TrimSpace(declared))
 	if idx := strings.Index(declared, ";"); idx != -1 {

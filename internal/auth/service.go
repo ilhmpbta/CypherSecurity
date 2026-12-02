@@ -25,11 +25,8 @@ var (
 
 // Login Throttling Configuration:
 // - N = 5 failed attempts within a 60-second sliding window.
-// - The 5th wrong attempt is allowed to complete (returning ErrInvalidCredentials); the 6th attempt returns ErrThrottled.
 // - Lockout duration M = 60 seconds.
 // - Successful login clears the throttle bucket for that (username, IP) key.
-// - Throttle GC runs opportunistically at the top of Login (evicting expired buckets). No background goroutine.
-// - Note: This throttle is per-process; horizontal scaling across multiple instances would require a shared store (out of scope).
 
 const (
 	maxFailedAttempts = 5
@@ -121,8 +118,6 @@ func (s *Service) gcThrottles(now time.Time) {
 	for k, b := range s.throttles {
 		b.mu.Lock()
 		// Evict buckets whose sliding window has elapsed and whose lockout (if any) has expired.
-		// Evicting such a bucket is behaviorally identical to the window-reset branch in Login, so no rate-limit state is lost.
-		// Buckets currently locked out must be preserved -- eviction would reset the lockout.
 		stale := now.Sub(b.windowStart) >= windowDuration &&
 			(b.lockedUntil.IsZero() || now.After(b.lockedUntil))
 		b.mu.Unlock()
@@ -140,7 +135,6 @@ func throttleKey(username, ip string) string {
 
 // Register registers a new user with a hashed password.
 // Returns ErrUsernameTaken if the username already exists (mapped from repository.ErrConflict).
-// Note: Pre-check has been removed to close the registration timing oracle (~1ms for taken vs ~100ms for new becomes ~100ms for both).
 func (s *Service) Register(ctx context.Context, username, password string) (repository.User, error) {
 	hash, err := HashPassword(password)
 	if err != nil {

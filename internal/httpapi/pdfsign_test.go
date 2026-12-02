@@ -56,12 +56,9 @@ func (m *memoryFileRepo) ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]
 	}
 	return list, nil
 }
-func (m *memoryFileRepo) ListAll(ctx context.Context) ([]repository.File, error) {
-	var list []repository.File
-	for _, f := range m.items {
-		list = append(list, f)
-	}
-	return list, nil
+func (m *memoryFileRepo) ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]repository.File, error) {
+	// Fake implementation returns empty
+	return []repository.File{}, nil
 }
 func (m *memoryFileRepo) DeleteByOwner(ctx context.Context, id, ownerID uuid.UUID) error {
 	f, ok := m.items[id]
@@ -174,11 +171,11 @@ func setupTestEnvironment(t *testing.T) (http.Handler, uuid.UUID, string, *keys.
 	auditLogger := audit.NewLogger(auditRepo)
 	keysSvc := keys.NewFake()
 
-	fileSvc := files.NewService(fileRepo, fs, km, auditLogger, files.WithKeysService(keysSvc))
-
 	userID := uuid.New()
 	user := repository.User{ID: userID, Username: "owner", CreatedAt: time.Now()}
 	userRepo := &testUserRepo{users: map[uuid.UUID]repository.User{userID: user}}
+
+	fileSvc := files.NewService(fileRepo, fs, km, auditLogger, files.WithKeysService(keysSvc), files.WithUserRepo(userRepo))
 
 	sessionID := uuid.New()
 	token := "valid-session-token"

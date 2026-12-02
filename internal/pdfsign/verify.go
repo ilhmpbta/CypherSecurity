@@ -15,29 +15,25 @@ import (
 )
 
 type SignatureVerificationResult struct {
-	Valid       bool
-	SignerID    string
-	SignedAt    time.Time
-	Reason      string // "", "content_modified", "unknown_signer", "no_signature"
-	Certificate *x509.Certificate
+	Valid             bool
+	SignerID          string
+	SignerUsername    string
+	SignerFingerprint string
+	SignedAt          time.Time
+	Reason            string // "", "content_modified", "unknown_signer", "no_signature"
+	Certificate       *x509.Certificate
 }
 
 // VerifyPDF inspects all signatures present in the PDF and verifies their byte ranges and cryptographic validity.
 func VerifyPDF(ctx context.Context, pdfBytes []byte, keysSvc keys.Service, expectedUserID uuid.UUID) ([]SignatureVerificationResult, error) {
 	allRanges, err := ComputeAllByteRanges(pdfBytes)
 	if err != nil || len(allRanges) == 0 {
-		return []SignatureVerificationResult{{
-			Valid:  false,
-			Reason: "no_signature",
-		}}, nil
+		return nil, nil
 	}
 
 	contentsSlots, err := extractAllContentsHex(pdfBytes)
 	if err != nil || len(contentsSlots) == 0 {
-		return []SignatureVerificationResult{{
-			Valid:  false,
-			Reason: "no_signature",
-		}}, nil
+		return nil, nil
 	}
 
 	n := len(allRanges)
@@ -52,10 +48,6 @@ func VerifyPDF(ctx context.Context, pdfBytes []byte, keysSvc keys.Service, expec
 		hexSlot := contentsSlots[i]
 
 		if isZeroFilledHex(hexSlot) {
-			results = append(results, SignatureVerificationResult{
-				Valid:  false,
-				Reason: "no_signature",
-			})
 			continue
 		}
 
@@ -100,11 +92,19 @@ func VerifyPDF(ctx context.Context, pdfBytes []byte, keysSvc keys.Service, expec
 		}
 
 		var pubKey *rsa.PublicKey
-		var cert *x509.Certificate
+		// Extract the signer's certificate from the signature for identification.
+		// This is independent of the expected user's key used for verification.
+		var signerCert *x509.Certificate
+		if len(cmsInfo.Certificates) > 0 {
+			if parsedCert, parseErr := x509.ParseCertificate(cmsInfo.Certificates[0]); parseErr == nil {
+				signerCert = parsedCert
+			}
+		}
+
+		// Get the expected user's public key for signature verification only.
 		if keysSvc != nil && expectedUserID != uuid.Nil {
 			if kp, kpErr := keysSvc.Get(ctx, expectedUserID); kpErr == nil && kp.PublicKey != nil {
 				pubKey = kp.PublicKey
-				cert = kp.Certificate
 			} else {
 				results = append(results, SignatureVerificationResult{
 					Valid:  false,
@@ -112,17 +112,9 @@ func VerifyPDF(ctx context.Context, pdfBytes []byte, keysSvc keys.Service, expec
 				})
 				continue
 			}
-		} else if len(cmsInfo.Certificates) > 0 {
-			parsedCert, parseErr := x509.ParseCertificate(cmsInfo.Certificates[0])
-			if parseErr == nil {
-				cert = parsedCert
-				if pk, ok := parsedCert.PublicKey.(*rsa.PublicKey); ok {
-					pubKey = pk
-				}
-			}
 		}
 
-		if pubKey == nil {
+		if pubKey == nil && signerCert == nil {
 			results = append(results, SignatureVerificationResult{
 				Valid:  false,
 				Reason: "unknown_signer",
@@ -131,32 +123,48 @@ func VerifyPDF(ctx context.Context, pdfBytes []byte, keysSvc keys.Service, expec
 		}
 
 		valid := false
-		if len(cmsInfo.RawSignedAttrsSet) > 0 {
+		if pubKey != nil && len(cmsInfo.RawSignedAttrsSet) > 0 {
 			attrDigest := sha256Sum(cmsInfo.RawSignedAttrsSet)
 			if vErr := rsa.VerifyPKCS1v15(pubKey, crypto.SHA256, attrDigest, cmsInfo.Signature); vErr == nil {
 				valid = true
 			}
 		}
 
-		signerID := "unknown"
-		if cert != nil {
-			signerID = cert.Subject.CommonName
-			if signerID == "" {
-				signerID = cert.Subject.String()
+		signerID := expectedUserID.String()
+		var signerFingerprint string
+		if signerCert != nil {
+			signerFingerprint = hex.EncodeToString(sha256Sum(signerCert.Raw))
+			if kp, kpErr := keysSvc.Get(ctx, expectedUserID); kpErr == nil && kp.Certificate != nil {
+				if bytesEqual(kp.Certificate.Raw, signerCert.Raw) {
+					signerID = expectedUserID.String()
+				} else {
+					signerID = signerCert.Subject.CommonName
+					if signerID == "" {
+						signerID = signerCert.Subject.String()
+					}
+				}
+			} else {
+				signerID = signerCert.Subject.CommonName
+				if signerID == "" {
+					signerID = signerCert.Subject.String()
+				}
 			}
 		}
 
 		reason := ""
 		if !valid {
 			reason = "unknown_signer"
+			signerID = ""
+			signerFingerprint = ""
 		}
 
 		results = append(results, SignatureVerificationResult{
-			Valid:       valid,
-			SignerID:    signerID,
-			SignedAt:    cmsInfo.SigningTime,
-			Reason:      reason,
-			Certificate: cert,
+			Valid:             valid,
+			SignerID:          signerID,
+			SignerFingerprint: signerFingerprint,
+			SignedAt:          cmsInfo.SigningTime,
+			Reason:            reason,
+			Certificate:       signerCert,
 		})
 	}
 

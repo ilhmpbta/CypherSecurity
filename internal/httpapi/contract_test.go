@@ -53,6 +53,17 @@ func (s *contractAuthService) Login(_ context.Context, _, _, _ string) (string, 
 }
 func (*contractAuthService) Logout(context.Context, string) error { return nil }
 
+type fakeAuditService struct {
+	listFn func(ctx context.Context, actorID uuid.UUID, limit int) ([]repository.AuditEvent, error)
+}
+
+func (f *fakeAuditService) ListByActor(ctx context.Context, actorID uuid.UUID, limit int) ([]repository.AuditEvent, error) {
+	if f.listFn != nil {
+		return f.listFn(ctx, actorID, limit)
+	}
+	return nil, nil
+}
+
 var (
 	contractUserID = uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 	contractFileID = uuid.MustParse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -328,7 +339,7 @@ func TestContractFiles(t *testing.T) {
 			return []files.ListedFile{{
 				ID: file.ID, OriginalName: file.OriginalName, ContentType: file.ContentType,
 				PlaintextSize: file.PlaintextSize, CreatedAt: file.CreatedAt,
-				Access: "owner", PendingRequestsCount: 0, ShareState: "none",
+				PendingRequestsCount: 0,
 			}}, nil
 		},
 	}

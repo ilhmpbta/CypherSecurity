@@ -94,13 +94,13 @@ func (r *FakeShareRepo) GetPendingRequest(ctx context.Context, fileID, requester
 	return repository.ShareRecord{}, repository.ErrNotFound
 }
 
-func (r *FakeShareRepo) ListInbox(ctx context.Context, ownerID uuid.UUID, status string) ([]repository.ShareRecord, error) {
+func (r *FakeShareRepo) ListInbox(ctx context.Context, requesterID uuid.UUID, status string) ([]repository.ShareRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	var out []repository.ShareRecord
 	for _, rec := range r.records {
-		if rec.OwnerID == ownerID {
+		if rec.RequesterID == requesterID {
 			if status == "" || rec.Status == status {
 				r.populateIdentities(ctx, &rec)
 				out = append(out, rec)
@@ -113,13 +113,13 @@ func (r *FakeShareRepo) ListInbox(ctx context.Context, ownerID uuid.UUID, status
 	return out, nil
 }
 
-func (r *FakeShareRepo) ListOutgoing(ctx context.Context, requesterID uuid.UUID, status string) ([]repository.ShareRecord, error) {
+func (r *FakeShareRepo) ListOutgoing(ctx context.Context, ownerID uuid.UUID, status string) ([]repository.ShareRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	var out []repository.ShareRecord
 	for _, rec := range r.records {
-		if rec.RequesterID == requesterID {
+		if rec.OwnerID == ownerID {
 			if status == "" || rec.Status == status {
 				r.populateIdentities(ctx, &rec)
 				out = append(out, rec)

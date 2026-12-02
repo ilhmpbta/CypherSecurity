@@ -122,15 +122,22 @@ func (r *FileRepo) ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]reposi
 	return out, rows.Err()
 }
 
-func (r *FileRepo) ListAll(ctx context.Context) ([]repository.File, error) {
+func (r *FileRepo) ListImportedShared(ctx context.Context, requesterID uuid.UUID) ([]repository.File, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, owner_id, storage_key, original_name, content_type,
-		        plaintext_size, ciphertext_size, alg_id, wrapped_dek, nonce_prefix, created_at
-		 FROM stored_files
-		 ORDER BY created_at DESC`,
+		`SELECT f.id, f.owner_id, f.storage_key, f.original_name, f.content_type,
+		        f.plaintext_size, f.ciphertext_size, f.alg_id, f.wrapped_dek, f.nonce_prefix, f.created_at
+		 FROM stored_files f
+		 JOIN share_requests sr ON sr.file_id = f.id
+		 JOIN share_keys sk ON sk.share_request_id = sr.id
+		 WHERE sr.requester_id = $1
+		   AND sr.status = 'approved'
+		   AND sr.imported_at IS NOT NULL
+		   AND sr.revoked_at IS NULL
+		 ORDER BY sr.imported_at DESC`,
+		toPgUUID(requesterID),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("list all files: %w", err)
+		return nil, fmt.Errorf("list imported shared files: %w", err)
 	}
 	defer rows.Close()
 

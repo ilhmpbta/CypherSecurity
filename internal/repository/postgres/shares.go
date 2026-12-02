@@ -26,7 +26,7 @@ const selectShareRecordFields = `
 	sr.owner_id, u_owner.username, COALESCE(kp_owner.fingerprint, ''),
 	sr.requester_id, u_req.username, COALESCE(kp_req.fingerprint, ''),
 	sr.status, sr.note,
-	sr.requested_at, sr.decided_at, sr.decided_by, sr.delivered_at, sr.imported_at, sr.revoked_at
+	sr.requested_at, sr.decided_at, sr.decided_by, sr.delivered_at, sr.imported_at, sr.revoked_at, sr.recipient_accepted_at
 FROM share_requests sr
 JOIN stored_files f ON f.id = sr.file_id
 JOIN users u_owner ON u_owner.id = sr.owner_id
@@ -40,6 +40,7 @@ func scanShareRecord(row pgx.Row) (repository.ShareRecord, error) {
 		rec                                           repository.ShareRecord
 		id, fileID, ownerID, reqID                    pgtype.UUID
 		decidedAt, deliveredAt, importedAt, revokedAt pgtype.Timestamptz
+		recipientAcceptedAt                           pgtype.Timestamptz
 		decidedBy                                     pgtype.UUID
 	)
 
@@ -48,7 +49,7 @@ func scanShareRecord(row pgx.Row) (repository.ShareRecord, error) {
 		&ownerID, &rec.OwnerUsername, &rec.OwnerFingerprint,
 		&reqID, &rec.RequesterUsername, &rec.RequesterFingerprint,
 		&rec.Status, &rec.Note,
-		&rec.RequestedAt, &decidedAt, &decidedBy, &deliveredAt, &importedAt, &revokedAt,
+		&rec.RequestedAt, &decidedAt, &decidedBy, &deliveredAt, &importedAt, &revokedAt, &recipientAcceptedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -80,6 +81,10 @@ func scanShareRecord(row pgx.Row) (repository.ShareRecord, error) {
 	if revokedAt.Valid {
 		t := revokedAt.Time
 		rec.RevokedAt = &t
+	}
+	if recipientAcceptedAt.Valid {
+		t := recipientAcceptedAt.Time
+		rec.RecipientAcceptedAt = &t
 	}
 
 	return rec, nil
@@ -133,10 +138,10 @@ func (r *ShareRepo) ListInbox(ctx context.Context, ownerID uuid.UUID, status str
 		err  error
 	)
 	if status != "" {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(ownerID), status)
 	} else {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(ownerID))
 	}
 	if err != nil {
@@ -161,10 +166,10 @@ func (r *ShareRepo) ListOutgoing(ctx context.Context, requesterID uuid.UUID, sta
 		err  error
 	)
 	if status != "" {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 AND sr.status = $2 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(requesterID), status)
 	} else {
-		query := "SELECT " + selectShareRecordFields + " WHERE sr.requester_id = $1 ORDER BY sr.requested_at DESC"
+		query := "SELECT " + selectShareRecordFields + " WHERE sr.owner_id = $1 ORDER BY sr.requested_at DESC"
 		rows, err = r.pool.Query(ctx, query, toPgUUID(requesterID))
 	}
 	if err != nil {
@@ -192,9 +197,9 @@ func (r *ShareRepo) UpdateRequest(ctx context.Context, req repository.ShareRecor
 	}
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE share_requests
-		 SET status = $1, note = $2, decided_at = $3, decided_by = $4, delivered_at = $5, imported_at = $6, revoked_at = $7
-		 WHERE id = $8`,
-		req.Status, req.Note, req.DecidedAt, decidedByArg, req.DeliveredAt, req.ImportedAt, req.RevokedAt,
+		 SET status = $1, note = $2, decided_at = $3, decided_by = $4, delivered_at = $5, imported_at = $6, revoked_at = $7, recipient_accepted_at = $8
+		 WHERE id = $9`,
+		req.Status, req.Note, req.DecidedAt, decidedByArg, req.DeliveredAt, req.ImportedAt, req.RevokedAt, req.RecipientAcceptedAt,
 		toPgUUID(req.ID),
 	)
 	if err != nil {
@@ -301,7 +306,7 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 			sr.owner_id, u_owner.username, COALESCE(kp_owner.fingerprint, ''),
 			sr.requester_id, u_req.username, COALESCE(kp_req.fingerprint, ''),
 			sr.status, sr.note,
-			sr.requested_at, sr.decided_at, sr.decided_by, sr.delivered_at, sr.imported_at, sr.revoked_at,
+			sr.requested_at, sr.decided_at, sr.decided_by, sr.delivered_at, sr.imported_at, sr.revoked_at, sr.recipient_accepted_at,
 			sk.id, sk.wrapped_dek, sk.created_at
 		FROM share_requests sr
 		JOIN stored_files f ON f.id = sr.file_id
@@ -320,6 +325,7 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 		k                                             repository.ShareKey
 		id, fID, ownerID, reqID, skID                 pgtype.UUID
 		decidedAt, deliveredAt, importedAt, revokedAt pgtype.Timestamptz
+		recipientAcceptedAt                           pgtype.Timestamptz
 		decidedBy                                     pgtype.UUID
 	)
 
@@ -328,7 +334,7 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 		&ownerID, &rec.OwnerUsername, &rec.OwnerFingerprint,
 		&reqID, &rec.RequesterUsername, &rec.RequesterFingerprint,
 		&rec.Status, &rec.Note,
-		&rec.RequestedAt, &decidedAt, &decidedBy, &deliveredAt, &importedAt, &revokedAt,
+		&rec.RequestedAt, &decidedAt, &decidedBy, &deliveredAt, &importedAt, &revokedAt, &recipientAcceptedAt,
 		&skID, &k.WrappedDEK, &k.CreatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -361,6 +367,10 @@ func (r *ShareRepo) GetActiveShare(ctx context.Context, requesterID, fileID uuid
 	if revokedAt.Valid {
 		t := revokedAt.Time
 		rec.RevokedAt = &t
+	}
+	if recipientAcceptedAt.Valid {
+		t := recipientAcceptedAt.Time
+		rec.RecipientAcceptedAt = &t
 	}
 
 	k.ID = fromPgUUID(skID)
