@@ -159,7 +159,7 @@ func parseXRefStream(data []byte, startXref int64) (rootObjNum int, rootGenNum i
 	streamDict := data[streamStart:streamDictEnd]
 
 	// Check if this is an XRef stream (/Type /XRef)
-	typeXRefPattern := regexp.MustCompile(`/Type\s*/XRef`)
+	typeXRefPattern := regexp.MustCompile(`/Type\s*/XRef\b`)
 	if !typeXRefPattern.Match(streamDict) {
 		return 0, 0, 0, fmt.Errorf("not an XRef stream")
 	}

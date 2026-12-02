@@ -278,7 +278,7 @@ func TestIntegrationSignVerifyFlow(t *testing.T) {
 	require.NotEqual(t, file.StorageKey, signedFile.StorageKey, "Storage key should change after sign")
 
 	// 5. Verify the signed PDF
-	verifyResults, _, err := fileSvc.Verify(ctx, file.ID, ownerID)
+	verifyResults, _, err := fileSvc.Verify(ctx, file.ID, ownerID, keysSess)
 	require.NoError(t, err, "Verify should succeed")
 	require.Len(t, verifyResults, 1, "Should have one signature")
 	require.True(t, verifyResults[0].Valid, "Verified signature should be valid")
@@ -294,7 +294,7 @@ func TestIntegrationSignVerifyFlow(t *testing.T) {
 	require.True(t, results2[1].Valid, "Second signature should be valid")
 
 	// 7. Verify both signatures
-	verifyResults2, _, err := fileSvc.Verify(ctx, file.ID, ownerID)
+	verifyResults2, _, err := fileSvc.Verify(ctx, file.ID, ownerID, keysSess)
 	require.NoError(t, err, "Verify should succeed")
 	require.Len(t, verifyResults2, 2, "Should have two signatures")
 	require.True(t, verifyResults2[0].Valid, "First signature should be valid")
@@ -372,7 +372,6 @@ func TestIntegrationReauthMismatch(t *testing.T) {
 
 // TestIntegrationVerifyUnknownSigner tests that verifying a PDF signed by an
 // external/unregistered keypair returns unknown_signer with empty signer fields,
-// and that the caller's user info is NOT leaked into the signature.
 func TestIntegrationVerifyUnknownSigner(t *testing.T) {
 	ctx := context.Background()
 
@@ -489,7 +488,7 @@ func TestIntegrationVerifyUnknownSigner(t *testing.T) {
 	require.NoError(t, err)
 
 	// 10. Verify as alice
-	results, _, err := fileSvc.Verify(ctx, updatedFile.ID, aliceUser.ID)
+	results, _, err := fileSvc.Verify(ctx, updatedFile.ID, aliceUser.ID, aliceSess)
 	require.NoError(t, err)
 	require.Len(t, results, 2, "Should have two signatures")
 

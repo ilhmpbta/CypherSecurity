@@ -643,3 +643,16 @@ func (s *Service) GetSharingMeta(ctx context.Context, userID uuid.UUID, files []
 
 	return metaMap, nil
 }
+
+func (s *Service) GetRequesterShares(ctx context.Context, requesterID uuid.UUID) ([]ShareRequest, error) {
+	records, err := s.repo.GetRequesterShares(ctx, requesterID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ShareRequest, len(records))
+	for i, r := range records {
+		s.ensureIdentities(ctx, &r)
+		out[i] = FromRecord(r)
+	}
+	return out, nil
+}

@@ -72,7 +72,6 @@ func tokenToUUID(tokenStr string) (uuid.UUID, error) {
 }
 
 // Create generates a 32-byte random token, returns its hex-encoded representation
-// to the client, and stores its truncated SHA-256 hash as the session UUID in the database.
 // Sets expires_at = now + 30m.
 func (s *SessionStore) Create(ctx context.Context, userID uuid.UUID) (string, error) {
 	return s.CreateWithWrapKey(ctx, userID, nil)

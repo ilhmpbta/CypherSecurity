@@ -28,7 +28,7 @@ type FileService interface {
 	OpenShared(ctx context.Context, id uuid.UUID, keysSess keys.Session) (io.ReadCloser, repository.File, error)
 	Delete(ctx context.Context, id, ownerID uuid.UUID) error
 	Sign(ctx context.Context, id uuid.UUID, keysSess keys.Session) ([]pdfsign.SignatureVerificationResult, repository.File, error)
-	Verify(ctx context.Context, id, userID uuid.UUID) ([]pdfsign.SignatureVerificationResult, repository.File, error)
+	Verify(ctx context.Context, id, userID uuid.UUID, keysSess keys.Session) ([]pdfsign.SignatureVerificationResult, repository.File, error)
 }
 
 type RecordService interface {

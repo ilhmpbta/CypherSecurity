@@ -24,14 +24,6 @@ type resultGroup struct {
 	rows []Row
 }
 
-// WriteCSV aggregates raw Row values by (Algorithm, Mode, File, Op) and writes
-// one CSV row per group. Columns: algorithm,mode,file,op,ns/op,MB/s,
-// ciphertext_size,tamper_detected,runs,ns_stdev.
-//
-// ns/op is the arithmetic mean over the group's runs; ns_stdev is the sample
-// standard deviation (0 when runs==1). MB/s is the mean plaintext throughput.
-// CiphertextSize, PlaintextSize, and TamperDetected must be constant within a
-// group; if they are not, return an error (this indicates a harness bug).
 func WriteCSV(w io.Writer, raw []Row) error {
 	if w == nil {
 		return errors.New("benchmark: WriteCSV: nil writer")
@@ -133,8 +125,6 @@ func WriteCSV(w io.Writer, raw []Row) error {
 }
 
 func squaredDiffsToStdev(variance float64) float64 {
-	// Sqrt is kept local through a simple Newton iteration to avoid adding
-	// imports beyond the report's standard-library contract.
 	if variance <= 0 {
 		return 0
 	}
@@ -145,9 +135,6 @@ func squaredDiffsToStdev(variance float64) float64 {
 	return x
 }
 
-// WriteCSVFile writes WriteCSV output to
-// <this package dir>/results/<UTC timestamp>.csv and returns the path.
-// It creates results/ if missing.
 func WriteCSVFile(raw []Row) (string, error) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {

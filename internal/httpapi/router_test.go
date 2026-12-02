@@ -73,7 +73,7 @@ func (f *fakeFileService) Delete(ctx context.Context, id, ownerID uuid.UUID) err
 func (f *fakeFileService) Sign(ctx context.Context, id uuid.UUID, keysSess keys.Session) ([]pdfsign.SignatureVerificationResult, repository.File, error) {
 	return nil, repository.File{}, nil
 }
-func (f *fakeFileService) Verify(ctx context.Context, id, userID uuid.UUID) ([]pdfsign.SignatureVerificationResult, repository.File, error) {
+func (f *fakeFileService) Verify(ctx context.Context, id, userID uuid.UUID, keysSess keys.Session) ([]pdfsign.SignatureVerificationResult, repository.File, error) {
 	return nil, repository.File{}, nil
 }
 

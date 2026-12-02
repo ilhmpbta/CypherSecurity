@@ -617,13 +617,44 @@ func (s *Service) Sign(ctx context.Context, id uuid.UUID, keysSess keys.Session)
 	return results, updatedFile, nil
 }
 
-func (s *Service) Verify(ctx context.Context, id, userID uuid.UUID) ([]pdfsign.SignatureVerificationResult, repository.File, error) {
-	file, err := s.repo.GetByIDForOwner(ctx, id, userID)
-	if err != nil {
+func (s *Service) Verify(ctx context.Context, id, userID uuid.UUID, keysSess keys.Session) ([]pdfsign.SignatureVerificationResult, repository.File, error) {
+	var file repository.File
+	var dek []byte
+	var err error
+
+	// Try owner access first
+	file, err = s.repo.GetByIDForOwner(ctx, id, userID)
+	if err == nil {
+		dek, err = s.km.Unwrap(file.WrappedDEK, 1)
+		if err != nil {
+			return nil, repository.File{}, err
+		}
+	} else if errors.Is(err, repository.ErrNotFound) {
+		file, err = s.repo.GetByID(ctx, id)
+		if err != nil {
+			return nil, repository.File{}, err
+		}
+
+		if s.sharingSvc == nil {
+			return nil, repository.File{}, ErrForbidden
+		}
+
+		active, err := s.sharingSvc.GetActiveShare(ctx, userID, id)
+		if err != nil {
+			return nil, repository.File{}, ErrForbidden
+		}
+
+		if len(keysSess.WrapKey) == 0 {
+			return nil, repository.File{}, keys.ErrSessionLocked
+		}
+
+		dek, err = s.keysSvc.UnwrapForRequester(ctx, keysSess, active.WrappedDEK)
+		if err != nil {
+			return nil, repository.File{}, fmt.Errorf("unwrap dek for requester: %w", err)
+		}
+	} else {
 		return nil, repository.File{}, err
 	}
-
-	dek, err := s.km.Unwrap(file.WrappedDEK, 1)
 	if err != nil {
 		return nil, repository.File{}, err
 	}
